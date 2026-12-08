@@ -1,0 +1,118 @@
+export interface SegmentValue {
+  kg: number | null;
+  percent: number | null;
+}
+
+export interface Segments {
+  muscle: Record<string, SegmentValue>;
+  fat: Record<string, SegmentValue>;
+}
+
+export interface Measurement {
+  id: number;
+  measured_at: string;
+  weight_kg: number;
+  muscle_mass_kg: number;
+  body_fat_pct: number;
+  body_fat_kg: number | null;
+  water_kg: number | null;
+  protein_kg: number | null;
+  bone_kg: number | null;
+  visceral_fat: number | null;
+  bmi: number | null;
+  lean_mass_kg: number | null;
+  bmr_kcal: number | null;
+  daily_calories_kcal: number | null;
+  ideal_weight_kg: number | null;
+  inbody_score: number | null;
+  height_cm: number | null;
+  age: number | null;
+  segments: Segments | null;
+  source_filename: string | null;
+  created_at: string | null;
+}
+
+export interface User {
+  id: number;
+  email: string | null;
+  display_name: string;
+  avatar_url: string | null;
+  friend_code: string;
+  has_password: boolean;
+}
+
+export interface AuthProviders {
+  email: boolean;
+  google: boolean;
+  vk: boolean;
+  invite_required: boolean;
+}
+
+export interface FriendMainMetrics {
+  measured_at: string;
+  weight_kg: number;
+  muscle_mass_kg: number;
+  body_fat_pct: number;
+  visceral_fat: number | null;
+  bmi: number | null;
+  inbody_score: number | null;
+}
+
+export interface Friend {
+  id: number;
+  display_name: string;
+  avatar_url: string | null;
+  latest: FriendMainMetrics | null;
+  weight_delta: number | null;
+  muscle_delta: number | null;
+  fat_delta: number | null;
+}
+
+export interface FriendRequestItem {
+  request_id: number;
+  user_id: number;
+  display_name: string;
+  avatar_url: string | null;
+  created_at: string;
+}
+
+export interface FriendRequests {
+  incoming: FriendRequestItem[];
+  outgoing: FriendRequestItem[];
+}
+
+export interface FriendProgress {
+  friend: {
+    id: number;
+    display_name: string;
+    avatar_url: string | null;
+  };
+  latest: FriendMainMetrics | null;
+  series: FriendMainMetrics[];
+}
+
+export type MetricKey =
+  | "weight_kg"
+  | "muscle_mass_kg"
+  | "body_fat_pct"
+  | "body_fat_kg"
+  | "water_kg"
+  | "visceral_fat"
+  | "bmi"
+  | "lean_mass_kg"
+  | "bmr_kcal"
+  | "inbody_score";
+
+export type BodyMode = "muscle" | "fat";
+export type RangeKey = "all" | "6m" | "1y";
+export type Route = "overview" | "charts" | "body" | "friends" | "import";
+export type Theme = "light" | "dark";
+
+export interface AppContext {
+  readonly measurements: Measurement[];
+  readonly user: User;
+  reload(): Promise<Measurement[]>;
+  rerender(): void;
+  navigate(route: Route): void;
+  toast(message: string, kind?: "success" | "error"): void;
+}

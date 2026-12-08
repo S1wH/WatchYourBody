@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="WatchYourBody — личный трекер состава тела по отчётам InBody: вес, мышцы, жир, графики и интерактивная карта тела."
+    />
+    <meta name="theme-color" content="#0c0e09" />
+    <title>WatchYourBody — трекер состава тела</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+    <script>
+      (() => {
+        try {
+          const saved = localStorage.getItem("wyb-theme");
+          const theme =
+            saved ||
+            (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+          document.documentElement.dataset.theme = theme;
+        } catch {
+          document.documentElement.dataset.theme = "dark";
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar">
+        <a class="brand" href="#/overview" aria-label="WatchYourBody — на главную">
+          <span class="brand-mark">WY</span>
+          <span class="brand-name">
+            WatchYourBody
+            <small>трекер состава тела</small>
+          </span>
+        </a>
+        <nav class="nav" id="nav" aria-label="Основная навигация"></nav>
+        <div class="sidebar-footer">
+          <p>Данные хранятся в вашей SQLite-базе. Никаких внешних сервисов.</p>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <a class="mobile-brand" href="#/overview">
+            <span class="brand-mark small">WY</span>
+            <span>WatchYourBody</span>
+          </a>
+          <div class="topbar-actions">
+            <span class="today" id="today"></span>
+            <div class="user-slot" id="user-slot"></div>
+            <button
+              class="icon-btn"
+              id="theme-toggle"
+              type="button"
+              aria-label="Сменить тему"
+            ></button>
+          </div>
+        </header>
+        <div id="view"></div>
+      </main>
+    </div>
+
+    <div id="toast-root" class="toast-root" aria-live="polite"></div>
+    <noscript>
+      <p style="padding: 24px">Для работы приложения нужен JavaScript.</p>
+    </noscript>
+    <script type="module" src="./dist/main.js"></script>
+  </body>
+</html>
