@@ -1,0 +1,9 @@
+# The deployable site is the static TypeScript frontend in /frontend.
+# `npm ci` installs TypeScript from the lockfile (the build environment does
+# not always pre-install dependencies), then `npm run build` runs `tsc`,
+# compiling src/*.ts into frontend/dist/. index.html loads ./dist/main.js
+# alongside ./styles.css and ./favicon.svg.
+[build]
+  base = "frontend"
+  command = "npm ci && npm run build"
+  publish = "."
