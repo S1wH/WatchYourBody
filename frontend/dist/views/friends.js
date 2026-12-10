@@ -1,7 +1,7 @@
 import { api } from "../api.js";
 import { renderLineChart } from "../chart.js";
 import { avatarEl as avatar, confirmAction, viewHead } from "../components.js";
-import { h } from "../dom.js";
+import { copyText, h } from "../dom.js";
 import { formatDate, formatDateShort, formatMetric } from "../format.js";
 import { icons } from "../icons.js";
 const FRIEND_METRICS = [
@@ -235,28 +235,5 @@ function renderProgress(progress, ctx, refresh) {
     const recent = [...progress.series].reverse().slice(0, 6);
     const history = h("div", { class: "friend-history" }, h("div", { class: "friend-history-row friend-history-head" }, h("span", null, "Дата"), h("span", null, "Вес"), h("span", null, "Мышцы"), h("span", null, "Жир")), ...recent.map((item) => h("div", { class: "friend-history-row" }, h("span", null, formatDateShort(item.measured_at)), h("span", null, formatMetric(item.weight_kg, "кг")), h("span", null, formatMetric(item.muscle_mass_kg, "кг")), h("span", null, formatMetric(item.body_fat_pct, "%")))));
     return h("article", { class: "card friend-progress" }, header, metrics, h("div", { class: "friend-chart-head" }, h("h3", null, "Динамика"), chips), chartBox, h("h3", { class: "friend-history-title" }, "Последние измерения"), history);
-}
-async function copyText(text) {
-    try {
-        await navigator.clipboard.writeText(text);
-        return true;
-    }
-    catch {
-        const area = document.createElement("textarea");
-        area.value = text;
-        area.style.position = "fixed";
-        area.style.opacity = "0";
-        document.body.append(area);
-        area.select();
-        let copied = false;
-        try {
-            copied = document.execCommand("copy");
-        }
-        catch {
-            copied = false;
-        }
-        area.remove();
-        return copied;
-    }
 }
 //# sourceMappingURL=friends.js.map

@@ -6,7 +6,7 @@ import csv
 import io
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import JSONResponse
 
 from .auth import get_current_user
@@ -15,9 +15,11 @@ from .db import (
     delete_measurement,
     get_measurement,
     list_measurements,
+    set_user_sex,
     upsert_measurement,
 )
 from .pdf_parser import InBodyParseError, parse_inbody_pdf
+from .rate_limit import check as check_rate_limit
 from .schemas import MeasurementOut
 
 router = APIRouter()
@@ -96,8 +98,10 @@ def measurement(measurement_id: int, user: dict = Depends(get_current_user)) -> 
 @router.post("/measurements/upload", response_model=MeasurementOut, status_code=201)
 async def upload_measurement(
     file: UploadFile = File(...),
+    confirm_sex_change: bool = Form(False),
     user: dict = Depends(get_current_user),
 ) -> dict:
+    check_rate_limit(f"upload:{user['id']}", 30, 600)
     filename = file.filename or "inbody-report.pdf"
     if not filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Загрузите файл в формате PDF")
@@ -113,6 +117,34 @@ async def upload_measurement(
         parsed = parse_inbody_pdf(payload)
     except InBodyParseError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if (
+        parsed.sex
+        and user.get("sex")
+        and parsed.sex != user["sex"]
+        and not confirm_sex_change
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "sex_mismatch",
+                "message": (
+                    "В документе указан другой пол, чем в профиле. "
+                    "Проверьте, что выбрали правильный отчёт."
+                ),
+                "current_sex": user["sex"],
+                "document": {
+                    "name": parsed.name,
+                    "sex": parsed.sex,
+                    "age": parsed.age,
+                    "weight_kg": parsed.weight_kg,
+                    "measured_at": parsed.measured_at.isoformat(),
+                },
+            },
+        )
+
+    if parsed.sex and (not user.get("sex") or confirm_sex_change):
+        set_user_sex(user["id"], parsed.sex)
 
     values = parsed.to_db_values()
     values["source_filename"] = filename

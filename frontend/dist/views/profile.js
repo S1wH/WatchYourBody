@@ -1,0 +1,171 @@
+import { api } from "../api.js";
+import { avatarEl, viewHead } from "../components.js";
+import { h } from "../dom.js";
+import { sexLabel } from "../format.js";
+const SEX_OPTIONS = [
+    { value: "male", label: "Мужской", symbol: "♂" },
+    { value: "female", label: "Женский", symbol: "♀" },
+];
+export function renderProfile(ctx) {
+    let currentUser = ctx.user;
+    let selectedSex = currentUser.sex;
+    const avatarBox = h("div", { class: "profile-avatar" });
+    const identityName = h("h2", null, "");
+    const identityEmail = h("p", { class: "muted" }, "");
+    const sexBadge = h("span", { class: "sex-badge" }, "");
+    const emailStatus = h("span", { class: "profile-email-status" });
+    const resendButton = h("button", { class: "text-button profile-resend", type: "button" }, "Отправить письмо ещё раз");
+    const notice = h("p", { class: "profile-notice", role: "status" });
+    const error = h("p", { class: "profile-error", role: "alert" });
+    const fileInput = h("input", {
+        type: "file",
+        accept: "image/*",
+        class: "sr-only",
+    });
+    const avatarButton = h("button", { class: "btn", type: "button", onclick: () => fileInput.click() }, "Изменить фото");
+    const emailInput = h("input", {
+        type: "email",
+        placeholder: "you@example.com",
+        autocomplete: "email",
+    });
+    const currentPasswordInput = h("input", {
+        type: "password",
+        placeholder: "Текущий пароль",
+        autocomplete: "current-password",
+    });
+    const sexButtons = SEX_OPTIONS.map((option) => h("button", {
+        type: "button",
+        class: `sex-option ${option.value}`,
+        onclick: () => {
+            selectedSex = option.value;
+            syncSex();
+        },
+    }, h("span", { class: "sex-symbol" }, option.symbol), h("span", null, option.label)));
+    const sexChoice = h("div", { class: "sex-choice", role: "group", "aria-label": "Пол" }, ...sexButtons);
+    const syncSex = () => {
+        sexButtons.forEach((button, index) => {
+            button.classList.toggle("active", SEX_OPTIONS[index].value === selectedSex);
+        });
+    };
+    const saveButton = h("button", { class: "btn btn-primary", type: "submit" }, "Сохранить");
+    const refresh = () => {
+        avatarBox.replaceChildren(avatarEl(currentUser.avatar_url, currentUser.display_name, "xl"));
+        identityName.textContent = currentUser.display_name;
+        identityEmail.textContent = currentUser.email ?? "Почта не указана";
+        sexBadge.textContent = sexLabel(currentUser.sex);
+        sexBadge.className = `sex-badge ${currentUser.sex ?? "unknown"}`;
+        emailStatus.textContent = currentUser.email_verified
+            ? "Почта подтверждена"
+            : "Почта не подтверждена";
+        emailStatus.className = `profile-email-status ${currentUser.email_verified ? "ok" : "warn"}`;
+        resendButton.hidden = currentUser.email_verified || !currentUser.email;
+        emailInput.value = currentUser.email ?? "";
+        selectedSex = currentUser.sex;
+        syncSex();
+    };
+    refresh();
+    resendButton.addEventListener("click", async () => {
+        if (!currentUser.email)
+            return;
+        error.textContent = "";
+        notice.textContent = "";
+        resendButton.disabled = true;
+        try {
+            const result = await api.resendVerification(currentUser.email);
+            notice.replaceChildren(result.email_sent
+                ? "Письмо отправлено ещё раз."
+                : "Письмо не отправлено. Проверьте SMTP-настройки.");
+            if (result.verification_url) {
+                notice.append(" ", h("a", { href: result.verification_url }, "Открыть ссылку"));
+            }
+        }
+        catch (resendError) {
+            error.textContent =
+                resendError instanceof Error
+                    ? resendError.message
+                    : "Не удалось отправить письмо";
+        }
+        finally {
+            resendButton.disabled = false;
+        }
+    });
+    fileInput.addEventListener("change", async () => {
+        const file = fileInput.files?.[0];
+        fileInput.value = "";
+        if (!file)
+            return;
+        error.textContent = "";
+        notice.textContent = "";
+        avatarButton.disabled = true;
+        const previousLabel = avatarButton.textContent;
+        avatarButton.textContent = "Загружаем…";
+        try {
+            const updated = await api.profile.uploadAvatar(file);
+            currentUser = updated;
+            ctx.updateUser(updated);
+            refresh();
+            notice.textContent = "Аватар обновлён.";
+        }
+        catch (uploadError) {
+            error.textContent =
+                uploadError instanceof Error
+                    ? uploadError.message
+                    : "Не удалось загрузить аватар";
+        }
+        finally {
+            avatarButton.disabled = false;
+            avatarButton.textContent = previousLabel;
+        }
+    });
+    const form = h("form", {
+        class: "profile-form",
+        onsubmit: async (event) => {
+            event.preventDefault();
+            error.textContent = "";
+            notice.textContent = "";
+            const payload = {};
+            const email = emailInput.value.trim();
+            if (email && email.toLowerCase() !== (currentUser.email ?? "").toLowerCase()) {
+                payload.email = email;
+                if (currentPasswordInput.value) {
+                    payload.current_password = currentPasswordInput.value;
+                }
+            }
+            if (selectedSex && selectedSex !== currentUser.sex) {
+                payload.sex = selectedSex;
+            }
+            if (!payload.email && !payload.sex) {
+                notice.textContent = "Изменений нет.";
+                return;
+            }
+            saveButton.disabled = true;
+            try {
+                const result = await api.profile.update(payload);
+                currentUser = result.user;
+                ctx.updateUser(currentUser);
+                currentPasswordInput.value = "";
+                refresh();
+                if (result.email_changed) {
+                    notice.replaceChildren(result.verification_sent
+                        ? "Почта изменена. Проверьте письмо и подтвердите новый адрес."
+                        : "Почта изменена, но письмо не отправлено. Проверьте SMTP-настройки.");
+                    if (result.verification_url) {
+                        notice.append(" ", h("a", { href: result.verification_url }, "Открыть ссылку"));
+                    }
+                }
+                else {
+                    notice.textContent = "Профиль сохранён.";
+                }
+            }
+            catch (saveError) {
+                error.textContent =
+                    saveError instanceof Error ? saveError.message : "Не удалось сохранить профиль";
+            }
+            finally {
+                saveButton.disabled = false;
+            }
+        },
+    }, h("label", { class: "field" }, h("span", null, "Почта"), emailInput, h("span", { class: "profile-email-line" }, emailStatus, resendButton)), h("label", { class: "field" }, h("span", null, "Текущий пароль"), currentPasswordInput, h("small", { class: "muted" }, "Нужен только для смены почты.")), h("div", { class: "field" }, h("span", null, "Пол"), sexChoice, h("small", { class: "muted" }, "Пол определяет схему тела: мужскую или женскую.")), error, notice, saveButton);
+    return h("section", { class: "view" }, viewHead("Аккаунт", "Профиль"), h("div", { class: "profile-single" }, h("article", { class: "card profile-card" }, h("div", { class: "profile-identity" }, avatarBox, h("div", { class: "profile-identity-copy" }, identityName, identityEmail, sexBadge)), h("div", { class: "profile-avatar-actions" }, avatarButton, fileInput, h("p", { class: "hint muted" }, "JPG, PNG или WebP, до 15 МБ")), h("div", { class: "profile-divider" }), form)));
+}
+//# sourceMappingURL=profile.js.map

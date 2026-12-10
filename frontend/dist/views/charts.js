@@ -43,13 +43,27 @@ export function renderCharts(ctx) {
     const chartTitle = h("h2", null, "");
     const chartValue = h("strong", { class: "chart-value" }, "");
     const chartMeta = h("div", { class: "chart-meta" });
+    const chartLegend = h("div", { class: "chart-legend" });
     const chartBox = h("div", { class: "chart-box" });
     const chartNote = h("p", { class: "chart-note muted" });
     const statsRow = h("div", { class: "chart-stats" });
-    const chartCard = h("article", { class: "card chart-card" }, h("header", { class: "chart-head" }, h("div", { class: "chart-head-main" }, chartTitle, chartValue, chartMeta), rangeRow), chartBox, chartNote, statsRow);
+    const chartCard = h("article", { class: "card chart-card" }, h("header", { class: "chart-head" }, h("div", { class: "chart-head-main" }, chartTitle, chartValue, chartMeta, chartLegend), rangeRow), chartBox, chartNote, statsRow);
     const metricButton = (definition) => {
         const points = seriesFor(ctx.measurements, definition.key);
         const latest = points[points.length - 1];
+        const extras = (definition.extras ?? []).flatMap((extra) => {
+            const extraPoints = seriesFor(ctx.measurements, extra.key);
+            const extraLatest = extraPoints[extraPoints.length - 1];
+            return extraLatest ? [{ extra, latest: extraLatest }] : [];
+        });
+        const valueText = latest
+            ? [
+                formatMetric(latest.value, definition.unit, definition.digits),
+                ...extras
+                    .slice(0, 1)
+                    .map(({ extra, latest: extraLatest }) => formatMetric(extraLatest.value, extra.unit, extra.digits)),
+            ].join(" · ")
+            : "—";
         return h("button", {
             class: `metric-item${definition.key === selectedMetric ? " active" : ""}`,
             type: "button",
@@ -57,9 +71,10 @@ export function renderCharts(ctx) {
                 selectedMetric = definition.key;
                 paint();
             },
-        }, h("span", { class: "m-label" }, definition.label), h("span", { class: "m-value" }, latest ? formatMetric(latest.value, definition.unit, definition.digits) : "—"), h("span", { class: "spark", html: sparklineMarkup(points) }));
+        }, h("span", { class: "m-label" }, definition.label), h("span", { class: "m-value" }, valueText), h("span", { class: "spark", html: sparklineMarkup(points) }));
     };
     const statItem = (label, value) => h("div", { class: "chart-stat" }, h("span", { class: "muted" }, label), h("strong", null, value));
+    const legendItem = (color, label) => h("span", { class: "chart-legend-item" }, h("i", { style: `background:${color}` }), label);
     function paint() {
         rangeRow.replaceChildren(...RANGES.map((range) => h("button", {
             class: `chip${activeRange === range.key ? " active" : ""}`,
@@ -74,13 +89,31 @@ export function renderCharts(ctx) {
         const allPoints = seriesFor(ctx.measurements, selectedMetric);
         const points = allPoints.filter((point) => inRange(point.date, activeRange));
         const latest = points[points.length - 1] ?? allPoints[allPoints.length - 1];
+        const extrasData = (definition.extras ?? []).map((extra) => {
+            const all = seriesFor(ctx.measurements, extra.key);
+            const filtered = all.filter((point) => inRange(point.date, activeRange));
+            return {
+                extra,
+                filtered,
+                latest: filtered[filtered.length - 1] ?? all[all.length - 1],
+            };
+        });
+        const extrasValue = extrasData
+            .flatMap(({ extra, latest: extraLatest }) => extraLatest
+            ? [
+                `${extra.short ? `${extra.short} ` : ""}${formatMetric(extraLatest.value, extra.unit, extra.digits)}`,
+            ]
+            : [])
+            .join(" · ");
         chartTitle.textContent = definition.label;
         chartValue.textContent = latest
-            ? formatMetric(latest.value, definition.unit, definition.digits)
+            ? `${formatMetric(latest.value, definition.unit, definition.digits)}${extrasValue ? ` · ${extrasValue}` : ""}`
             : "—";
         chartMeta.replaceChildren(latest
             ? deltaChip(latest.value, points[points.length - 2]?.value, definition.better, definition.unit, definition.digits, "первое измерение")
             : h("span", { class: "muted" }, "нет данных"));
+        chartLegend.hidden = !definition.extras?.length;
+        chartLegend.replaceChildren(legendItem("var(--accent)", `Жир, ${definition.unit}`), ...extrasData.map(({ extra }, index) => legendItem(`var(--chart-extra-${index + 1})`, extra.label)));
         if (points.length === 0) {
             chartBox.replaceChildren(h("p", { class: "chart-empty" }, "В выбранном периоде нет измерений."));
             chartNote.hidden = true;
@@ -91,6 +124,13 @@ export function renderCharts(ctx) {
             unit: definition.unit,
             digits: definition.digits,
             height: 300,
+            extras: extrasData
+                .filter(({ filtered }) => filtered.length > 0)
+                .map(({ extra, filtered }) => ({
+                points: filtered,
+                unit: extra.unit,
+                digits: extra.digits,
+            })),
         });
         chartNote.hidden = points.length !== 1;
         chartNote.textContent =

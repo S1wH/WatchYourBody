@@ -54,4 +54,27 @@ export function qsa(root, selector) {
 export function clear(element) {
     element.replaceChildren();
 }
+export async function copyText(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+        return true;
+    }
+    catch {
+        const area = document.createElement("textarea");
+        area.value = text;
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.append(area);
+        area.select();
+        let copied = false;
+        try {
+            copied = document.execCommand("copy");
+        }
+        catch {
+            copied = false;
+        }
+        area.remove();
+        return copied;
+    }
+}
 //# sourceMappingURL=dom.js.map

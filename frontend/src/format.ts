@@ -65,6 +65,12 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+export function sexLabel(sex: string | null | undefined): string {
+  if (sex === "male") return "Мужской";
+  if (sex === "female") return "Женский";
+  return "Не указан";
+}
+
 export function share(part: number | null | undefined, whole: number | null | undefined): number | null {
   if (part === null || part === undefined || !whole) return null;
   return (part / whole) * 100;

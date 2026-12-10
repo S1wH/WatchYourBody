@@ -18,6 +18,12 @@ def _resolve_path(value: str | None, default: Path) -> Path:
     return path if path.is_absolute() else PROJECT_ROOT / path
 
 
+def _flag(value: str | None, default: bool = False) -> bool:
+    if value is None or value == "":
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
 DB_PATH = _resolve_path(
     os.getenv("WYB_DB_PATH"),
     PROJECT_ROOT / "backend" / "data" / "watchyourbody.db",
@@ -28,16 +34,37 @@ FRONTEND_DIR = _resolve_path(
 )
 MAX_UPLOAD_BYTES = int(os.getenv("WYB_MAX_UPLOAD_MB", "15")) * 1024 * 1024
 
-# When set, new accounts must provide this code. Keeps a public deployment
-# limited to people you invite.
-INVITE_CODE = os.getenv("WYB_INVITE_CODE", "")
-
-# Public origin used to build OAuth redirect URLs, e.g. https://user.pythonanywhere.com
+# Public origin used in e-mail verification links, e.g. https://user.pythonanywhere.com
 PUBLIC_URL = os.getenv("WYB_PUBLIC_URL", "").rstrip("/")
 SESSION_DAYS = int(os.getenv("WYB_SESSION_DAYS", "30"))
 SECURE_COOKIES = os.getenv("WYB_SECURE_COOKIES", "").strip().lower() or None
 
-GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
-GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
-VK_CLIENT_ID = os.getenv("VK_CLIENT_ID", "")
-VK_CLIENT_SECRET = os.getenv("VK_CLIENT_SECRET", "")
+# When set, new accounts must provide this code.
+INVITE_CODE = os.getenv("WYB_INVITE_CODE", "")
+
+# Comma-separated Host header allowlist. Empty means: derive from
+# WYB_PUBLIC_URL (or localhost in development).
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.getenv("WYB_ALLOWED_HOSTS", "").split(",")
+    if host.strip()
+]
+
+# Trust X-Forwarded-* headers. Enable only behind your own reverse proxy.
+TRUST_PROXY = _flag(os.getenv("WYB_TRUST_PROXY"), False)
+
+# Serve /docs and /openapi.json outside development.
+ENABLE_DOCS = _flag(os.getenv("WYB_ENABLE_DOCS"), False)
+
+# Show the verification link in API responses instead of sending e-mail.
+# Useful locally; keep off in production.
+DEV_MODE = _flag(os.getenv("WYB_DEV_MODE"), False)
+
+# Outgoing mail for e-mail verification.
+SMTP_HOST = os.getenv("SMTP_HOST", "")
+SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+SMTP_USERNAME = os.getenv("SMTP_USERNAME", "")
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+SMTP_FROM = os.getenv("SMTP_FROM", "")
+SMTP_STARTTLS = _flag(os.getenv("SMTP_STARTTLS"), True)
+SMTP_SSL = _flag(os.getenv("SMTP_SSL"), False)

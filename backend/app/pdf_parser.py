@@ -92,6 +92,8 @@ class ParsedMeasurement:
     inbody_score: int | None = None
     height_cm: float | None = None
     age: int | None = None
+    name: str | None = None
+    sex: str | None = None
     segments: dict[str, dict[str, dict[str, float | None]]] = field(default_factory=dict)
 
     def to_db_values(self) -> dict[str, Any]:
@@ -304,6 +306,22 @@ def _extract_semantics(text: str) -> dict[str, Any]:
         if parsed:
             values["measured_at"] = parsed
 
+    name_match = re.search(r"Имя\s+([^\s|]+)", text)
+    if name_match:
+        values["name"] = name_match.group(1).strip()[:80]
+
+    sex_match = re.search(r"Пол\s*([МЖмж])", text)
+    if sex_match:
+        values["sex"] = "male" if sex_match.group(1) in "Мм" else "female"
+
+    age_match = re.search(r"Возраст\s*(\d{1,3})", text)
+    if age_match and 10 <= int(age_match.group(1)) <= 100:
+        values["age"] = int(age_match.group(1))
+
+    height_match = re.search(r"Рост\s*(\d{2,3})", text)
+    if height_match and 100 <= int(height_match.group(1)) <= 250:
+        values["height_cm"] = float(height_match.group(1))
+
     kg_values = [
         float(match.replace(",", "."))
         for match in re.findall(r"(\d+[.,]\d+)\s*кг", text, flags=re.IGNORECASE)
@@ -373,10 +391,16 @@ def parse_inbody_pdf(source: BinaryIO | bytes) -> ParsedMeasurement:
     pages: list[tuple[list[dict[str, Any]], float, float, str]] = []
     try:
         with pdfplumber.open(stream) as pdf:
+            if len(pdf.pages) > 10:
+                raise InBodyParseError(
+                    "PDF содержит слишком много страниц для отчёта InBody (максимум 10)."
+                )
             for page in pdf.pages:
                 words = page.extract_words()
                 text = page.extract_text() or ""
                 pages.append((words, page.width, page.height, text))
+    except InBodyParseError:
+        raise
     except Exception as exc:  # noqa: BLE001 - surfaced as a clean API error
         logger.warning("Could not read PDF: %s", exc)
         raise InBodyParseError(
@@ -449,6 +473,8 @@ def parse_inbody_pdf(source: BinaryIO | bytes) -> ParsedMeasurement:
         inbody_score=values.get("inbody_score"),
         height_cm=values.get("height_cm"),
         age=values.get("age"),
+        name=values.get("name"),
+        sex=values.get("sex"),
         segments=values.get("segments") or {},
     )
 

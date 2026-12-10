@@ -54,6 +54,13 @@ export function formatDelta(diff, unit, digits = 1) {
 export function clamp(value, min, max) {
     return Math.min(max, Math.max(min, value));
 }
+export function sexLabel(sex) {
+    if (sex === "male")
+        return "Мужской";
+    if (sex === "female")
+        return "Женский";
+    return "Не указан";
+}
 export function share(part, whole) {
     if (part === null || part === undefined || !whole)
         return null;

@@ -1,6 +1,7 @@
 import { api } from "./api.js";
 import { avatarEl } from "./components.js";
 import { h } from "./dom.js";
+import { sexLabel } from "./format.js";
 import { icons } from "./icons.js";
 import { renderAuth } from "./views/auth.js";
 import { renderBody } from "./views/body.js";
@@ -8,7 +9,15 @@ import { renderCharts } from "./views/charts.js";
 import { renderFriends } from "./views/friends.js";
 import { renderImport } from "./views/import.js";
 import { renderOverview } from "./views/overview.js";
-const ROUTES = ["overview", "charts", "body", "friends", "import"];
+import { renderProfile } from "./views/profile.js";
+const ROUTES = [
+    "overview",
+    "charts",
+    "body",
+    "friends",
+    "import",
+    "profile",
+];
 const NAV = [
     { route: "overview", label: "Обзор", icon: icons.overview },
     { route: "charts", label: "Графики", icon: icons.charts },
@@ -23,8 +32,6 @@ const state = {
 let user = null;
 let providers = {
     email: true,
-    google: false,
-    vk: false,
     invite_required: false,
 };
 function currentRoute() {
@@ -45,6 +52,18 @@ function toast(message, kind = "success") {
 async function reload() {
     state.measurements = await api.list();
     return state.measurements;
+}
+async function reloadUser() {
+    const current = await api.me();
+    if (current) {
+        user = current;
+        renderUserMenu();
+    }
+    return current;
+}
+function updateUser(next) {
+    user = next;
+    renderUserMenu();
 }
 function updateNav(route) {
     document.querySelectorAll(".nav-link").forEach((link) => {
@@ -72,7 +91,15 @@ function renderUserMenu() {
         slot.replaceChildren();
         return;
     }
-    slot.replaceChildren(h("details", { class: "user-menu" }, h("summary", { class: "user-summary" }, avatarEl(user.avatar_url, user.display_name, "sm"), h("span", { class: "user-summary-name" }, user.display_name)), h("div", { class: "user-popover" }, h("div", { class: "user-popover-head" }, avatarEl(user.avatar_url, user.display_name, "md"), h("div", { class: "user-popover-copy" }, h("strong", null, user.display_name), h("span", { class: "muted" }, user.email ?? "Вход через соцсеть"))), h("div", { class: "friend-code-inline" }, h("span", { class: "muted" }, "Код для друзей"), h("strong", null, user.friend_code)), h("button", {
+    slot.replaceChildren(h("details", { class: "user-menu" }, h("summary", { class: "user-summary" }, avatarEl(user.avatar_url, user.display_name, "sm"), h("span", { class: "user-summary-name" }, user.display_name)), h("div", { class: "user-popover" }, h("div", { class: "user-popover-head" }, avatarEl(user.avatar_url, user.display_name, "md"), h("div", { class: "user-popover-copy" }, h("strong", null, user.display_name), h("span", { class: "muted" }, user.email ?? "Почта не указана"), h("span", { class: "user-sex" }, sexLabel(user.sex)))), h("a", {
+        class: "user-menu-link",
+        href: "#/profile",
+        onclick: (event) => {
+            event.currentTarget
+                .closest("details")
+                ?.removeAttribute("open");
+        },
+    }, h("span", { class: "btn-icon", html: icons.profile }), "Профиль"), h("div", { class: "friend-code-inline" }, h("span", { class: "muted" }, "Код для друзей"), h("strong", null, user.friend_code)), h("button", {
         class: "btn btn-ghost user-logout",
         type: "button",
         onclick: () => {
@@ -132,6 +159,8 @@ function render() {
         },
         user: currentUser,
         reload,
+        reloadUser,
+        updateUser,
         rerender: render,
         navigate: (route) => {
             window.location.hash = `#/${route}`;
@@ -151,6 +180,9 @@ function render() {
             break;
         case "import":
             view = renderImport(ctx);
+            break;
+        case "profile":
+            view = renderProfile(ctx);
             break;
         default:
             view = renderOverview(ctx);
@@ -182,6 +214,26 @@ function applyTheme(theme) {
     }
     updateThemeButton();
 }
+async function handleVerificationFragment() {
+    const match = window.location.hash.match(/^#verify=(.+)$/);
+    if (!match)
+        return;
+    let token = match[1];
+    try {
+        token = decodeURIComponent(token);
+    }
+    catch {
+        // Keep the raw value.
+    }
+    const base = window.location.pathname;
+    try {
+        await api.verifyEmail(token);
+        window.history.replaceState(null, "", `${base}?email_verified=1`);
+    }
+    catch {
+        window.history.replaceState(null, "", `${base}?auth_error=verification_failed`);
+    }
+}
 async function boot() {
     buildNav();
     updateThemeButton();
@@ -203,6 +255,7 @@ async function boot() {
             month: "long",
         }).format(new Date());
     }
+    await handleVerificationFragment();
     window.addEventListener("hashchange", render);
     try {
         user = await api.me();

@@ -1,5 +1,5 @@
 import { h } from "./dom.js";
-import { formatDelta } from "./format.js";
+import { formatDate, formatDelta, formatMetric } from "./format.js";
 import { icons } from "./icons.js";
 
 export function viewHead(
@@ -43,7 +43,7 @@ export function deltaChip(
 export function avatarEl(
   url: string | null,
   name: string,
-  size: "sm" | "md" | "lg" = "md",
+  size: "sm" | "md" | "lg" | "xl" = "md",
 ): HTMLElement {
   const initials =
     name
@@ -102,6 +102,89 @@ export interface ConfirmOptions {
   message: string;
   confirmLabel?: string;
   danger?: boolean;
+}
+
+export interface DocumentConfirmation {
+  title: string;
+  message: string;
+  currentSex: string | null;
+  document: {
+    name: string | null;
+    sex: string | null;
+    age: number | null;
+    weight_kg: number | null;
+    measured_at: string | null;
+  };
+  confirmLabel?: string;
+}
+
+const SEX_LABELS: Record<string, string> = {
+  male: "Мужской",
+  female: "Женский",
+};
+
+function sexLabel(sex: string | null): string {
+  return sex ? (SEX_LABELS[sex] ?? sex) : "Не указан";
+}
+
+export function confirmDocument(options: DocumentConfirmation): Promise<boolean> {
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "confirm-dialog document-confirm";
+    const rows: [string, string][] = [
+      ["Имя", options.document.name ?? "—"],
+      ["Пол", sexLabel(options.document.sex)],
+      ["Возраст", options.document.age !== null ? `${options.document.age} лет` : "—"],
+      ["Вес", formatMetric(options.document.weight_kg, "кг", 1)],
+      [
+        "Дата",
+        options.document.measured_at ? formatDate(options.document.measured_at) : "—",
+      ],
+    ];
+
+    dialog.innerHTML = `
+      <form method="dialog" class="confirm-form">
+        <div class="confirm-icon">${icons.alert}</div>
+        <h2></h2>
+        <p class="muted"></p>
+        <div class="document-summary"></div>
+        <p class="document-current muted"></p>
+        <div class="confirm-actions">
+          <button class="btn" value="cancel">Это другой отчёт</button>
+          <button class="btn btn-primary" value="confirm"></button>
+        </div>
+      </form>`;
+    dialog.querySelector("h2")!.textContent = options.title;
+    dialog.querySelector("p.muted")!.textContent = options.message;
+    dialog.querySelector<HTMLButtonElement>('button[value="confirm"]')!.textContent =
+      options.confirmLabel ?? "Да, всё верно";
+    dialog.querySelector(".document-current")!.textContent =
+      `Сейчас в профиле: ${sexLabel(options.currentSex)}`;
+
+    const summary = dialog.querySelector(".document-summary")!;
+    for (const [label, value] of rows) {
+      summary.append(
+        h(
+          "div",
+          { class: "document-row" },
+          h("span", { class: "muted" }, label),
+          h("strong", null, value),
+        ),
+      );
+    }
+
+    document.body.append(dialog);
+    dialog.addEventListener(
+      "close",
+      () => {
+        const confirmed = dialog.returnValue === "confirm";
+        dialog.remove();
+        resolve(confirmed);
+      },
+      { once: true },
+    );
+    dialog.showModal();
+  });
 }
 
 export function confirmAction(options: ConfirmOptions): Promise<boolean> {

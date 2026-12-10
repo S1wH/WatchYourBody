@@ -1,7 +1,7 @@
 import { api } from "../api.js";
 import { renderLineChart, type ChartPoint } from "../chart.js";
 import { avatarEl as avatar, confirmAction, viewHead } from "../components.js";
-import { h } from "../dom.js";
+import { copyText, h } from "../dom.js";
 import { formatDate, formatDateShort, formatMetric } from "../format.js";
 import { icons } from "../icons.js";
 import type {
@@ -493,24 +493,4 @@ function renderProgress(
   );
 }
 
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.append(area);
-    area.select();
-    let copied = false;
-    try {
-      copied = document.execCommand("copy");
-    } catch {
-      copied = false;
-    }
-    area.remove();
-    return copied;
-  }
-}
+

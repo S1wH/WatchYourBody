@@ -32,20 +32,35 @@ export interface Measurement {
   created_at: string | null;
 }
 
+export type Sex = "male" | "female";
+
 export interface User {
   id: number;
   email: string | null;
   display_name: string;
   avatar_url: string | null;
+  sex: Sex | null;
   friend_code: string;
   has_password: boolean;
+  email_verified: boolean;
+}
+
+export interface ProfileUpdateResult {
+  user: User;
+  email_changed: boolean;
+  verification_sent: boolean;
+  verification_url: string | null;
 }
 
 export interface AuthProviders {
   email: boolean;
-  google: boolean;
-  vk: boolean;
   invite_required: boolean;
+}
+
+export interface RegisterResult {
+  detail: string;
+  email_sent: boolean;
+  verification_url: string | null;
 }
 
 export interface FriendMainMetrics {
@@ -105,13 +120,15 @@ export type MetricKey =
 
 export type BodyMode = "muscle" | "fat";
 export type RangeKey = "all" | "6m" | "1y";
-export type Route = "overview" | "charts" | "body" | "friends" | "import";
+export type Route = "overview" | "charts" | "body" | "friends" | "import" | "profile";
 export type Theme = "light" | "dark";
 
 export interface AppContext {
   readonly measurements: Measurement[];
   readonly user: User;
   reload(): Promise<Measurement[]>;
+  reloadUser(): Promise<User | null>;
+  updateUser(user: User): void;
   rerender(): void;
   navigate(route: Route): void;
   toast(message: string, kind?: "success" | "error"): void;

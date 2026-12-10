@@ -4,34 +4,109 @@ import type {
   FriendProgress,
   FriendRequests,
   Measurement,
+  ProfileUpdateResult,
+  RegisterResult,
   User,
 } from "./types.js";
 
 export class ApiError extends Error {
   readonly status: number;
+  readonly details: unknown;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, details?: unknown) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.details = details;
   }
 }
 
-async function errorMessage(response: Response): Promise<string> {
-  let message = `Ошибка ${response.status}`;
+const FIELD_LABELS: Record<string, string> = {
+  email: "почта",
+  password: "пароль",
+  display_name: "имя",
+  invite_code: "код приглашения",
+  query: "поисковый запрос",
+};
+
+function defaultMessage(status: number): string {
+  switch (status) {
+    case 400:
+      return "Проверьте введённые данные.";
+    case 401:
+      return "Нужно войти в приложение.";
+    case 403:
+      return "Нет доступа к этому действию.";
+    case 404:
+      return "Запрошенные данные не найдены.";
+    case 409:
+      return "Такая запись уже существует.";
+    case 413:
+      return "Файл слишком большой.";
+    case 422:
+      return "Проверьте правильность заполнения полей.";
+    case 429:
+      return "Слишком много попыток. Подождите немного.";
+    case 500:
+      return "На сервере произошла ошибка. Попробуйте позже.";
+    case 503:
+      return "Сервис временно недоступен. Попробуйте позже.";
+    default:
+      return `Не удалось выполнить запрос (код ${status}).`;
+  }
+}
+
+async function parseError(
+  response: Response,
+): Promise<{ message: string; details?: unknown }> {
+  let message = defaultMessage(response.status);
+  let details: unknown;
   try {
     const data = (await response.json()) as { detail?: unknown };
-    if (typeof data.detail === "string") message = data.detail;
+    details = data.detail;
+    if (typeof data.detail === "string" && data.detail.trim()) {
+      message = data.detail;
+    } else if (
+      data.detail &&
+      typeof data.detail === "object" &&
+      "message" in data.detail &&
+      typeof (data.detail as { message?: unknown }).message === "string"
+    ) {
+      message = (data.detail as { message: string }).message;
+    } else if (Array.isArray(data.detail)) {
+      const fields = data.detail
+        .map((item) => {
+          if (!item || typeof item !== "object" || !("loc" in item)) return "";
+          const location = (item as { loc?: unknown }).loc;
+          if (!Array.isArray(location) || location.length === 0) return "";
+          const field = String(location[location.length - 1]);
+          return FIELD_LABELS[field] ?? field;
+        })
+        .filter(Boolean);
+      if (fields.length > 0) message = `Проверьте: ${[...new Set(fields)].join(", ")}.`;
+    }
   } catch {
     // Keep the status-based message.
   }
-  return message;
+  return { message, details };
+}
+
+async function safeFetch(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch {
+    throw new ApiError(
+      "Не удалось связаться с сервером. Проверьте, что приложение запущено, и попробуйте ещё раз.",
+      0,
+    );
+  }
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init);
+  const response = await safeFetch(url, init);
   if (!response.ok) {
-    throw new ApiError(await errorMessage(response), response.status);
+    const { message, details } = await parseError(response);
+    throw new ApiError(message, response.status, details);
   }
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
@@ -49,9 +124,10 @@ export const api = {
   list(): Promise<Measurement[]> {
     return request<Measurement[]>("/api/measurements");
   },
-  upload(file: File): Promise<Measurement> {
+  upload(file: File, confirmSexChange = false): Promise<Measurement> {
     const form = new FormData();
     form.append("file", file);
+    form.append("confirm_sex_change", confirmSexChange ? "true" : "false");
     return request<Measurement>("/api/measurements/upload", {
       method: "POST",
       body: form,
@@ -62,8 +138,11 @@ export const api = {
   },
 
   async me(): Promise<User | null> {
-    const response = await fetch("/api/auth/session");
-    if (!response.ok) throw new ApiError(await errorMessage(response), response.status);
+    const response = await safeFetch("/api/auth/session");
+    if (!response.ok) {
+      const { message, details } = await parseError(response);
+      throw new ApiError(message, response.status, details);
+    }
     const data = (await response.json()) as { user: User | null };
     return data.user;
   },
@@ -73,13 +152,16 @@ export const api = {
   login(email: string, password: string): Promise<User> {
     return request<User>("/api/auth/login", jsonInit({ email, password }));
   },
+  verifyEmail(token: string): Promise<{ detail: string }> {
+    return request<{ detail: string }>("/api/auth/verify-email", jsonInit({ token }));
+  },
   register(
     email: string,
     password: string,
     displayName: string,
     inviteCode = "",
-  ): Promise<User> {
-    return request<User>(
+  ): Promise<RegisterResult> {
+    return request<RegisterResult>(
       "/api/auth/register",
       jsonInit({
         email,
@@ -89,8 +171,31 @@ export const api = {
       }),
     );
   },
+  resendVerification(email: string): Promise<RegisterResult> {
+    return request<RegisterResult>(
+      "/api/auth/resend-verification",
+      jsonInit({ email }),
+    );
+  },
   logout(): Promise<void> {
     return request<void>("/api/auth/logout", { method: "POST" });
+  },
+
+  profile: {
+    update(payload: {
+      email?: string;
+      sex?: "male" | "female";
+      current_password?: string;
+    }): Promise<ProfileUpdateResult> {
+      return request<ProfileUpdateResult>("/api/profile", {
+        ...jsonInit(payload, "PATCH"),
+      });
+    },
+    uploadAvatar(file: File): Promise<User> {
+      const form = new FormData();
+      form.append("file", file);
+      return request<User>("/api/profile/avatar", { method: "POST", body: form });
+    },
   },
 
   friends: {

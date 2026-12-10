@@ -46,27 +46,54 @@ class UserOut(BaseModel):
     email: str | None
     display_name: str
     avatar_url: str | None
+    sex: str | None = None
     friend_code: str
     has_password: bool
+    email_verified: bool = True
+
+
+class ProfileUpdateIn(BaseModel):
+    email: str | None = Field(default=None, max_length=254)
+    sex: str | None = None
+    current_password: str | None = Field(default=None, max_length=256)
+
+
+class ProfileUpdateResult(BaseModel):
+    user: UserOut
+    email_changed: bool = False
+    verification_sent: bool = False
+    verification_url: str | None = None
 
 
 class RegisterIn(BaseModel):
-    email: str
-    password: str
-    display_name: str | None = None
-    invite_code: str | None = None
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=256)
+    display_name: str | None = Field(default=None, max_length=80)
+    invite_code: str | None = Field(default=None, max_length=128)
 
 
 class LoginIn(BaseModel):
-    email: str
-    password: str
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=256)
 
 
 class AuthProvidersOut(BaseModel):
     email: bool = True
-    google: bool
-    vk: bool
     invite_required: bool = False
+
+
+class RegisterResult(BaseModel):
+    detail: str
+    email_sent: bool
+    verification_url: str | None = None
+
+
+class ResendVerificationIn(BaseModel):
+    email: str = Field(max_length=254)
+
+
+class VerifyEmailIn(BaseModel):
+    token: str = Field(min_length=10, max_length=512)
 
 
 class FriendUserOut(BaseModel):

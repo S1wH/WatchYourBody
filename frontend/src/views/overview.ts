@@ -257,6 +257,9 @@ function renderHistory(ctx: AppContext): HTMLElement {
 }
 
 function historyRow(measurement: Measurement, ctx: AppContext): HTMLElement {
+  const fatKg = measurement.body_fat_kg ?? (measurement.weight_kg * measurement.body_fat_pct) / 100;
+  const rest = Math.max(measurement.weight_kg - measurement.muscle_mass_kg - fatKg, 0);
+  const part = (value: number): number => (value / measurement.weight_kg) * 100;
   return h(
     "div",
     { class: "history-row" },
@@ -268,25 +271,51 @@ function historyRow(measurement: Measurement, ctx: AppContext): HTMLElement {
     ),
     h(
       "div",
-      { class: "history-pills" },
-      pill("Вес", formatMetric(measurement.weight_kg, "кг", 1)),
-      pill("Мышцы", formatMetric(measurement.muscle_mass_kg, "кг", 1)),
-      pill("Жир", formatMetric(measurement.body_fat_pct, "%", 1)),
+      { class: "history-main" },
+      h(
+        "div",
+        { class: "history-metrics" },
+        historyMetric("Вес", formatMetric(measurement.weight_kg, "кг", 1)),
+        historyMetric("Мышцы", formatMetric(measurement.muscle_mass_kg, "кг", 1)),
+        historyMetric("Жир", formatMetric(measurement.body_fat_pct, "%", 1)),
+      ),
+      h(
+        "div",
+        { class: "history-composition", "aria-hidden": "true" },
+        h("span", { class: "muscle", style: `width:${part(measurement.muscle_mass_kg)}%` }),
+        h("span", { class: "fat", style: `width:${part(fatKg)}%` }),
+        h("span", { class: "rest", style: `width:${part(rest)}%` }),
+      ),
     ),
-    h("button", {
-      class: "icon-btn",
-      type: "button",
-      "aria-label": `Удалить измерение от ${formatDate(measurement.measured_at)}`,
-      html: icons.trash,
-      onclick: () => {
-        void removeMeasurement(measurement, ctx);
-      },
-    }),
+    h(
+      "div",
+      { class: "history-side" },
+      h(
+        "span",
+        { class: "history-score" },
+        h("small", null, "InBody"),
+        measurement.inbody_score ?? "—",
+      ),
+      h("button", {
+        class: "icon-btn",
+        type: "button",
+        "aria-label": `Удалить измерение от ${formatDate(measurement.measured_at)}`,
+        html: icons.trash,
+        onclick: () => {
+          void removeMeasurement(measurement, ctx);
+        },
+      }),
+    ),
   );
 }
 
-function pill(label: string, value: string): HTMLElement {
-  return h("span", { class: "pill" }, h("span", { class: "pill-label" }, label), value);
+function historyMetric(label: string, value: string): HTMLElement {
+  return h(
+    "span",
+    { class: "history-metric" },
+    h("small", null, label),
+    h("strong", null, value),
+  );
 }
 
 async function removeMeasurement(measurement: Measurement, ctx: AppContext): Promise<void> {

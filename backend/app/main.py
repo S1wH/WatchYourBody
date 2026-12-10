@@ -4,46 +4,135 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .api import router
 from .auth_api import router as auth_router
-from .config import FRONTEND_DIR
+from .config import (
+    ALLOWED_HOSTS,
+    DEV_MODE,
+    ENABLE_DOCS,
+    FRONTEND_DIR,
+    INVITE_CODE,
+    PUBLIC_URL,
+    SMTP_HOST,
+    SMTP_PORT,
+)
 from .db import init_db
 from .friends_api import router as friends_router
+from .middleware import (
+    BodySizeLimitMiddleware,
+    OriginGuardMiddleware,
+    SecurityHeadersMiddleware,
+)
+from .profile_api import router as profile_router
 
 logging.getLogger("pdfminer").setLevel(logging.ERROR)
+logger = logging.getLogger(__name__)
+
+
+def _allowed_hosts() -> list[str]:
+    if ALLOWED_HOSTS:
+        return ALLOWED_HOSTS
+    if DEV_MODE:
+        return ["*"]
+    hosts = ["localhost", "127.0.0.1", "testserver"]
+    if PUBLIC_URL:
+        host = urlsplit(PUBLIC_URL).hostname
+        if host:
+            hosts.insert(0, host)
+    return hosts
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    if SMTP_HOST:
+        logger.info("SMTP configured: %s:%s", SMTP_HOST, SMTP_PORT)
+    else:
+        logger.warning(
+            "SMTP_HOST is empty: registration e-mails will not be sent "
+            "(set SMTP_* in .env or WYB_DEV_MODE=true)"
+        )
+    if not DEV_MODE and not PUBLIC_URL:
+        logger.warning(
+            "WYB_PUBLIC_URL is empty: verification links will use the request Host "
+            "header. Set it in production."
+        )
+    if DEV_MODE:
+        logger.warning(
+            "WYB_DEV_MODE is enabled: verification links are returned in API "
+            "responses. Do not use this in production."
+        )
+    if not DEV_MODE and not INVITE_CODE:
+        logger.warning(
+            "WYB_INVITE_CODE is empty: anyone who can reach the site may register."
+        )
     yield
 
 
+docs_enabled = DEV_MODE or ENABLE_DOCS
 app = FastAPI(
     title="WatchYourBody",
     description="Трекер состава тела по отчётам InBody",
-    version="2.0.0",
+    version="2.1.0",
     lifespan=lifespan,
+    docs_url="/docs" if docs_enabled else None,
+    redoc_url=None,
+    openapi_url="/openapi.json" if docs_enabled else None,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app.add_middleware(BodySizeLimitMiddleware)
+app.add_middleware(OriginGuardMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts())
 
 app.include_router(router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
 app.include_router(friends_router, prefix="/api")
+app.include_router(profile_router, prefix="/api")
 
 if FRONTEND_DIR.is_dir() and (FRONTEND_DIR / "index.html").is_file():
-    app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
+    for subdirectory in ("dist", "assets"):
+        path = FRONTEND_DIR / subdirectory
+        if path.is_dir():
+            app.mount(
+                f"/{subdirectory}",
+                StaticFiles(directory=path),
+                name=subdirectory,
+            )
+
+    def _frontend_file(name: str) -> FileResponse:
+        path = FRONTEND_DIR / name
+        if not path.is_file():
+            raise HTTPException(status_code=404)
+        return FileResponse(path)
+
+    @app.get("/", include_in_schema=False)
+    def frontend_index() -> FileResponse:
+        return _frontend_file("index.html")
+
+    @app.get("/index.html", include_in_schema=False)
+    def frontend_index_html() -> FileResponse:
+        return _frontend_file("index.html")
+
+    @app.get("/styles.css", include_in_schema=False)
+    def frontend_styles() -> FileResponse:
+        return _frontend_file("styles.css")
+
+    @app.get("/theme-init.js", include_in_schema=False)
+    def frontend_theme() -> FileResponse:
+        return _frontend_file("theme-init.js")
+
+    @app.get("/favicon.svg", include_in_schema=False)
+    def frontend_favicon() -> FileResponse:
+        return _frontend_file("favicon.svg")
+
 else:  # pragma: no cover - development fallback
     @app.get("/")
     def frontend_missing() -> dict[str, str]:

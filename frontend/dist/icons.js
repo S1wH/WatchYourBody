@@ -16,6 +16,8 @@ export const icons = {
     alert: wrap('<circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/>'),
     download: wrap('<path d="M12 4v12"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/>'),
     spark: wrap('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>'),
+    mail: wrap('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'),
+    profile: wrap('<circle cx="12" cy="8" r="3.2"/><path d="M5 20c.5-4.2 3-6.2 7-6.2s6.5 2 7 6.2"/>'),
     friends: wrap('<circle cx="9" cy="8" r="3"/><path d="M3.5 20c.4-4 2.6-6 5.5-6s5.1 2 5.5 6"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14c2.6 0 4.2 1.8 4.5 5"/>'),
     logout: wrap('<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M14 8l4 4-4 4"/><path d="M18 12H9"/>'),
     copy: wrap('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>'),

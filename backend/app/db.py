@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import sqlite3
 import time
@@ -14,15 +15,18 @@ from .config import DB_PATH
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    email         TEXT COLLATE NOCASE UNIQUE,
-    password_hash TEXT,
-    display_name  TEXT NOT NULL,
-    avatar_url    TEXT,
-    google_sub    TEXT UNIQUE,
-    vk_id         TEXT UNIQUE,
-    friend_code   TEXT NOT NULL UNIQUE,
-    created_at    TEXT NOT NULL
+    id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+    email                   TEXT COLLATE NOCASE UNIQUE,
+    password_hash           TEXT,
+    display_name            TEXT NOT NULL,
+    avatar_url              TEXT,
+    sex                     TEXT,
+    friend_code             TEXT NOT NULL UNIQUE,
+    email_verified          INTEGER NOT NULL DEFAULT 0,
+    verification_token_hash TEXT,
+    verification_expires_at INTEGER,
+    verification_sent_at    INTEGER,
+    created_at              TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -130,12 +134,10 @@ def connect() -> Iterator[sqlite3.Connection]:
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
-    """Upgrade a pre-auth database in place."""
+    """Upgrade older databases in place."""
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(measurements)")}
     if "user_id" not in columns:
-        conn.execute(
-            "ALTER TABLE measurements ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE CASCADE"
-        )
+        conn.execute("ALTER TABLE measurements ADD COLUMN user_id INTEGER")
     # The old index was global; measurements are now unique per user and date.
     conn.execute("DROP INDEX IF EXISTS idx_measurements_measured_at")
     conn.execute(
@@ -143,11 +145,46 @@ def _migrate(conn: sqlite3.Connection) -> None:
         "ON measurements (user_id, measured_at)"
     )
 
+    user_columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
+    if "email_verified" not in user_columns:
+        # Accounts that existed before e-mail verification stay usable.
+        conn.execute(
+            "ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1"
+        )
+    if "verification_token_hash" not in user_columns:
+        conn.execute("ALTER TABLE users ADD COLUMN verification_token_hash TEXT")
+    if "verification_expires_at" not in user_columns:
+        conn.execute("ALTER TABLE users ADD COLUMN verification_expires_at INTEGER")
+    if "verification_sent_at" not in user_columns:
+        conn.execute("ALTER TABLE users ADD COLUMN verification_sent_at INTEGER")
+    if "sex" not in user_columns:
+        conn.execute("ALTER TABLE users ADD COLUMN sex TEXT")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_users_verification ON users (verification_token_hash)"
+    )
+
 
 def init_db() -> None:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "posix":
+        try:
+            os.chmod(DB_PATH.parent, 0o700)
+        except OSError:
+            pass
     with connect() as conn:
         conn.executescript(SCHEMA)
         _migrate(conn)
+    if os.name == "posix":
+        for path in (
+            DB_PATH,
+            DB_PATH.with_name(DB_PATH.name + "-wal"),
+            DB_PATH.with_name(DB_PATH.name + "-shm"),
+        ):
+            if path.exists():
+                try:
+                    os.chmod(path, 0o600)
+                except OSError:
+                    pass
 
 
 # ---------------------------------------------------------------------------
@@ -169,8 +206,7 @@ def create_user(
     password_hash: str | None,
     display_name: str,
     avatar_url: str | None = None,
-    google_sub: str | None = None,
-    vk_id: str | None = None,
+    sex: str | None = None,
 ) -> dict[str, Any]:
     with connect() as conn:
         if email and conn.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
@@ -180,25 +216,61 @@ def create_user(
             cursor = conn.execute(
                 """
                 INSERT INTO users
-                    (email, password_hash, display_name, avatar_url, google_sub, vk_id, friend_code, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    (email, password_hash, display_name, avatar_url, sex, friend_code, email_verified, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 0, ?)
                 """,
-                (
-                    email,
-                    password_hash,
-                    display_name,
-                    avatar_url,
-                    google_sub,
-                    vk_id,
-                    code,
-                    _now(),
-                ),
+                (email, password_hash, display_name, avatar_url, sex, code, _now()),
             )
         except sqlite3.IntegrityError as exc:
             raise ValueError("email_taken") from exc
         row = conn.execute("SELECT * FROM users WHERE id = ?", (cursor.lastrowid,)).fetchone()
     assert row is not None
     return dict(row)
+
+
+def save_verification_token(user_id: int, token_hash: str, expires_at: int) -> None:
+    with connect() as conn:
+        conn.execute(
+            """
+            UPDATE users
+               SET verification_token_hash = ?,
+                   verification_expires_at = ?,
+                   verification_sent_at = ?
+             WHERE id = ?
+            """,
+            (token_hash, expires_at, int(time.time()), user_id),
+        )
+
+
+def find_user_by_verification(token_hash: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute(
+            """
+            SELECT * FROM users
+             WHERE verification_token_hash = ? AND verification_expires_at > ?
+            """,
+            (token_hash, int(time.time())),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def mark_email_verified(user_id: int) -> None:
+    with connect() as conn:
+        conn.execute(
+            """
+            UPDATE users
+               SET email_verified = 1,
+                   verification_token_hash = NULL,
+                   verification_expires_at = NULL
+             WHERE id = ?
+            """,
+            (user_id,),
+        )
+
+
+def delete_user(user_id: int) -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
 
 
 def get_user_by_email(email: str) -> dict[str, Any] | None:
@@ -213,6 +285,36 @@ def get_user_by_id(user_id: int) -> dict[str, Any] | None:
     return dict(row) if row else None
 
 
+def set_user_sex(user_id: int, sex: str) -> dict[str, Any]:
+    with connect() as conn:
+        conn.execute("UPDATE users SET sex = ? WHERE id = ?", (sex, user_id))
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    assert row is not None
+    return dict(row)
+
+
+def set_user_email(user_id: int, email: str) -> dict[str, Any]:
+    with connect() as conn:
+        try:
+            conn.execute(
+                "UPDATE users SET email = ?, email_verified = 0 WHERE id = ?",
+                (email, user_id),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise ValueError("email_taken") from exc
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    assert row is not None
+    return dict(row)
+
+
+def set_user_avatar(user_id: int, avatar_url: str | None) -> dict[str, Any]:
+    with connect() as conn:
+        conn.execute("UPDATE users SET avatar_url = ? WHERE id = ?", (avatar_url, user_id))
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    assert row is not None
+    return dict(row)
+
+
 def find_user_for_friend(query: str) -> dict[str, Any] | None:
     query = query.strip()
     if not query:
@@ -223,68 +325,6 @@ def find_user_for_friend(query: str) -> dict[str, Any] | None:
             (query.lower(), query.upper()),
         ).fetchone()
     return dict(row) if row else None
-
-
-def upsert_oauth_user(
-    *,
-    provider: str,
-    subject: str,
-    email: str | None,
-    display_name: str | None,
-    avatar_url: str | None,
-) -> tuple[dict[str, Any], bool]:
-    if provider not in {"google", "vk"}:
-        raise ValueError("unknown_provider")
-    column = "google_sub" if provider == "google" else "vk_id"
-    created = False
-    with connect() as conn:
-        row = conn.execute(f"SELECT * FROM users WHERE {column} = ?", (subject,)).fetchone()
-        if row is None and email:
-            row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
-            if row is not None:
-                if row[column] not in (None, subject):
-                    raise ValueError("account_conflict")
-                conn.execute(
-                    f"UPDATE users SET {column} = ? WHERE id = ?", (subject, row["id"])
-                )
-        if row is None:
-            code = _new_friend_code(conn)
-            fallback_name = email.split("@")[0] if email else f"Пользователь {subject[-6:]}"
-            cursor = conn.execute(
-                """
-                INSERT INTO users
-                    (email, password_hash, display_name, avatar_url, google_sub, vk_id, friend_code, created_at)
-                VALUES (?, NULL, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    email,
-                    display_name or fallback_name,
-                    avatar_url,
-                    subject if provider == "google" else None,
-                    subject if provider == "vk" else None,
-                    code,
-                    _now(),
-                ),
-            )
-            row = conn.execute(
-                "SELECT * FROM users WHERE id = ?", (cursor.lastrowid,)
-            ).fetchone()
-            created = True
-        else:
-            conn.execute(
-                """
-                UPDATE users
-                   SET avatar_url = COALESCE(?, avatar_url),
-                       display_name = CASE
-                           WHEN ? IS NOT NULL AND (display_name IS NULL OR display_name = '')
-                           THEN ? ELSE display_name END
-                 WHERE id = ?
-                """,
-                (avatar_url, display_name, display_name, row["id"]),
-            )
-            row = conn.execute("SELECT * FROM users WHERE id = ?", (row["id"],)).fetchone()
-    assert row is not None
-    return dict(row), created
 
 
 def claim_orphan_measurements(user_id: int) -> None:

@@ -129,3 +129,7 @@ def test_real_inbody_report() -> None:
     assert parsed.inbody_score == 81
     assert parsed.segments["muscle"]["torso"] == {"kg": 26.18, "percent": 101.7}
     assert parsed.segments["fat"]["torso"] == {"kg": 7.6, "percent": 184.05}
+    assert parsed.sex == "male"
+    assert parsed.name == "Павел"
+    assert parsed.age == 22
+    assert parsed.height_cm == 172

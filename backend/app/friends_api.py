@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 
 from . import db
 from .auth import get_current_user
+from .rate_limit import check as check_rate_limit
 from .schemas import (
     FriendOut,
     FriendProgressOut,
@@ -60,6 +61,7 @@ def send_request(
     payload: FriendRequestIn,
     user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
+    check_rate_limit(f"friend-request:{user['id']}", 20, 600)
     try:
         result = db.send_friend_request(user["id"], payload.query)
     except LookupError as exc:

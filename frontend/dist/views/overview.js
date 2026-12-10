@@ -80,7 +80,10 @@ function renderHistory(ctx) {
     }, h("span", { class: "text-link-icon", html: icons.download }), "CSV")), h("div", { class: "history-list" }, ...ctx.measurements.map((item) => historyRow(item, ctx))));
 }
 function historyRow(measurement, ctx) {
-    return h("div", { class: "history-row" }, h("div", { class: "history-date" }, h("strong", null, formatDateShort(measurement.measured_at)), h("span", null, formatYear(measurement.measured_at))), h("div", { class: "history-pills" }, pill("Вес", formatMetric(measurement.weight_kg, "кг", 1)), pill("Мышцы", formatMetric(measurement.muscle_mass_kg, "кг", 1)), pill("Жир", formatMetric(measurement.body_fat_pct, "%", 1))), h("button", {
+    const fatKg = measurement.body_fat_kg ?? (measurement.weight_kg * measurement.body_fat_pct) / 100;
+    const rest = Math.max(measurement.weight_kg - measurement.muscle_mass_kg - fatKg, 0);
+    const part = (value) => (value / measurement.weight_kg) * 100;
+    return h("div", { class: "history-row" }, h("div", { class: "history-date" }, h("strong", null, formatDateShort(measurement.measured_at)), h("span", null, formatYear(measurement.measured_at))), h("div", { class: "history-main" }, h("div", { class: "history-metrics" }, historyMetric("Вес", formatMetric(measurement.weight_kg, "кг", 1)), historyMetric("Мышцы", formatMetric(measurement.muscle_mass_kg, "кг", 1)), historyMetric("Жир", formatMetric(measurement.body_fat_pct, "%", 1))), h("div", { class: "history-composition", "aria-hidden": "true" }, h("span", { class: "muscle", style: `width:${part(measurement.muscle_mass_kg)}%` }), h("span", { class: "fat", style: `width:${part(fatKg)}%` }), h("span", { class: "rest", style: `width:${part(rest)}%` }))), h("div", { class: "history-side" }, h("span", { class: "history-score" }, h("small", null, "InBody"), measurement.inbody_score ?? "—"), h("button", {
         class: "icon-btn",
         type: "button",
         "aria-label": `Удалить измерение от ${formatDate(measurement.measured_at)}`,
@@ -88,10 +91,10 @@ function historyRow(measurement, ctx) {
         onclick: () => {
             void removeMeasurement(measurement, ctx);
         },
-    }));
+    })));
 }
-function pill(label, value) {
-    return h("span", { class: "pill" }, h("span", { class: "pill-label" }, label), value);
+function historyMetric(label, value) {
+    return h("span", { class: "history-metric" }, h("small", null, label), h("strong", null, value));
 }
 async function removeMeasurement(measurement, ctx) {
     const confirmed = await confirmAction({

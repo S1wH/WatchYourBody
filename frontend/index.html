@@ -10,20 +10,8 @@
     <meta name="theme-color" content="#0c0e09" />
     <title>WatchYourBody — трекер состава тела</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <script src="./theme-init.js"></script>
     <link rel="stylesheet" href="./styles.css" />
-    <script>
-      (() => {
-        try {
-          const saved = localStorage.getItem("wyb-theme");
-          const theme =
-            saved ||
-            (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
-          document.documentElement.dataset.theme = theme;
-        } catch {
-          document.documentElement.dataset.theme = "dark";
-        }
-      })();
-    </script>
   </head>
   <body>
     <div class="app">

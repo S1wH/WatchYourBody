@@ -1,11 +1,53 @@
-import { api } from "../api.js";
-import { viewHead } from "../components.js";
+import { ApiError, api } from "../api.js";
+import { confirmDocument, viewHead } from "../components.js";
 import { h } from "../dom.js";
 import { formatDate, formatMetric } from "../format.js";
 import { icons } from "../icons.js";
 import type { AppContext, Measurement } from "../types.js";
 
 const MAX_MB = 15;
+
+interface DocumentInfo {
+  name: string | null;
+  sex: string | null;
+  age: number | null;
+  weight_kg: number | null;
+  measured_at: string | null;
+}
+
+interface SexConflictDetails {
+  code: "sex_mismatch";
+  message: string;
+  current_sex: string | null;
+  document: DocumentInfo;
+}
+
+function asSexConflict(details: unknown): SexConflictDetails | null {
+  if (!details || typeof details !== "object") return null;
+  const data = details as { code?: unknown; document?: unknown };
+  if (data.code !== "sex_mismatch" || !data.document || typeof data.document !== "object") {
+    return null;
+  }
+  const document = data.document as Partial<DocumentInfo>;
+  return {
+    code: "sex_mismatch",
+    message:
+      typeof (details as { message?: unknown }).message === "string"
+        ? String((details as { message: string }).message)
+        : "В документе указан другой пол.",
+    current_sex:
+      typeof (details as { current_sex?: unknown }).current_sex === "string"
+        ? String((details as { current_sex: string }).current_sex)
+        : null,
+    document: {
+      name: typeof document.name === "string" ? document.name : null,
+      sex: typeof document.sex === "string" ? document.sex : null,
+      age: typeof document.age === "number" ? document.age : null,
+      weight_kg: typeof document.weight_kg === "number" ? document.weight_kg : null,
+      measured_at: typeof document.measured_at === "string" ? document.measured_at : null,
+    },
+  };
+}
 
 export function renderImport(ctx: AppContext): HTMLElement {
   const result = h("div", { class: "import-result" });
@@ -47,7 +89,10 @@ export function renderImport(ctx: AppContext): HTMLElement {
     ),
   ];
 
-  const handleFile = async (file: File): Promise<void> => {
+  const handleFile = async (
+    file: File,
+    confirmSexChange = false,
+  ): Promise<void> => {
     if (busy) return;
     const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
     if (!isPdf) {
@@ -61,6 +106,7 @@ export function renderImport(ctx: AppContext): HTMLElement {
 
     busy = true;
     const knownDates = new Set(ctx.measurements.map((item) => item.measured_at));
+    const previousSex = ctx.user.sex;
     zone.classList.add("uploading");
     zone.replaceChildren(
       h("div", { class: "spinner" }),
@@ -68,27 +114,49 @@ export function renderImport(ctx: AppContext): HTMLElement {
       h("p", { class: "muted" }, file.name),
     );
 
+    let retry = false;
     try {
-      const measurement = await api.upload(file);
+      const measurement = await api.upload(file, confirmSexChange);
       await ctx.reload();
+      const updatedUser = await ctx.reloadUser();
       const existed = knownDates.has(measurement.measured_at);
-      result.replaceChildren(renderResult(measurement, existed));
+      const sexNote =
+        updatedUser && updatedUser.sex !== previousSex
+          ? "Пол в профиле обновлён по документу."
+          : "";
+      result.replaceChildren(renderResult(measurement, existed, sexNote));
       ctx.toast(
         existed ? "Измерение за эту дату обновлено" : "Отчёт добавлен в дневник",
         "success",
       );
       result.scrollIntoView({ behavior: "smooth", block: "nearest" });
     } catch (error) {
-      result.replaceChildren(renderError(error));
-      ctx.toast(
-        error instanceof Error ? error.message : "Не удалось распознать отчёт",
-        "error",
-      );
+      const conflict =
+        error instanceof ApiError && error.status === 409
+          ? asSexConflict(error.details)
+          : null;
+      if (conflict && !confirmSexChange) {
+        retry = await confirmDocument({
+          title: "Проверьте отчёт",
+          message: conflict.message,
+          currentSex: conflict.current_sex,
+          document: conflict.document,
+          confirmLabel: "Да, это мой отчёт",
+        });
+      } else {
+        result.replaceChildren(renderError(error));
+        ctx.toast(
+          error instanceof Error ? error.message : "Не удалось распознать отчёт",
+          "error",
+        );
+      }
     } finally {
       busy = false;
       zone.classList.remove("uploading");
       zone.replaceChildren(...idleContent());
     }
+
+    if (retry) await handleFile(file, true);
   };
 
   zone.append(...idleContent());
@@ -167,7 +235,11 @@ export function renderImport(ctx: AppContext): HTMLElement {
   );
 }
 
-function renderResult(measurement: Measurement, existed: boolean): HTMLElement {
+function renderResult(
+  measurement: Measurement,
+  existed: boolean,
+  sexNote = "",
+): HTMLElement {
   const fields: [string, string][] = [
     ["Вес", formatMetric(measurement.weight_kg, "кг")],
     ["Мышцы", formatMetric(measurement.muscle_mass_kg, "кг")],
@@ -210,6 +282,7 @@ function renderResult(measurement: Measurement, existed: boolean): HTMLElement {
         ),
       ),
     ),
+    sexNote ? h("p", { class: "result-note" }, sexNote) : null,
     h(
       "div",
       { class: "result-actions" },

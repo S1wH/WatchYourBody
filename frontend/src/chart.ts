@@ -70,10 +70,17 @@ function smoothPath(coords: Coordinate[]): string {
   return path;
 }
 
+export interface ExtraSeries {
+  points: ChartPoint[];
+  unit: string;
+  digits?: number;
+}
+
 export interface LineChartOptions {
   unit: string;
   digits?: number;
   height?: number;
+  extras?: ExtraSeries[];
 }
 
 interface ObserverContainer extends HTMLElement {
@@ -86,6 +93,10 @@ export function renderLineChart(
   options: LineChartOptions,
 ): void {
   const sorted = [...points].sort((a, b) => a.date.localeCompare(b.date));
+  const extras = (options.extras ?? []).map((series) => ({
+    ...series,
+    points: [...series.points].sort((a, b) => a.date.localeCompare(b.date)),
+  }));
   const holder = container as ObserverContainer;
   holder.__wybObserver?.disconnect();
   container.classList.add("chart");
@@ -106,7 +117,10 @@ export function renderLineChart(
     const pad = { top: 18, right: 18, bottom: 36, left: 54 };
     const plotWidth = width - pad.left - pad.right;
     const plotHeight = height - pad.top - pad.bottom;
-    const values = sorted.map((point) => point.value);
+    const values = [
+      ...sorted.map((point) => point.value),
+      ...extras.flatMap((series) => series.points.map((point) => point.value)),
+    ];
     const scale = niceScale(Math.min(...values), Math.max(...values));
     const y = (value: number): number =>
       pad.top + plotHeight - ((value - scale.min) / (scale.max - scale.min)) * plotHeight;
@@ -124,6 +138,13 @@ export function renderLineChart(
       y: y(point.value),
       point,
     }));
+    const extraCoords: Coordinate[][] = extras.map((series) =>
+      series.points.map((point) => ({
+        x: x(point.date),
+        y: y(point.value),
+        point,
+      })),
+    );
 
     const svg = svgEl("svg", {
       viewBox: `0 0 ${width} ${height}`,
@@ -225,6 +246,29 @@ export function renderLineChart(
       );
     }
 
+    extraCoords.forEach((coordsForSeries, index) => {
+      if (coordsForSeries.length > 1) {
+        svg.append(
+          svgEl("path", {
+            d: smoothPath(coordsForSeries),
+            class: `chart-line chart-line-extra-${index}`,
+          }),
+        );
+      }
+      if (coordsForSeries.length <= 24) {
+        for (const point of coordsForSeries) {
+          svg.append(
+            svgEl("circle", {
+              cx: point.x,
+              cy: point.y,
+              r: 2.6,
+              class: `chart-dot chart-dot-extra-${index}`,
+            }),
+          );
+        }
+      }
+    });
+
     const hoverLine = svgEl("line", {
       x1: 0,
       x2: 0,
@@ -240,7 +284,16 @@ export function renderLineChart(
       class: "chart-hover-dot",
       opacity: 0,
     });
-    svg.append(hoverLine, hoverDot);
+    const hoverExtraDots = extraCoords.map((_, index) =>
+      svgEl("circle", {
+        cx: 0,
+        cy: 0,
+        r: 4,
+        class: `chart-hover-dot chart-hover-dot-extra-${index}`,
+        opacity: 0,
+      }),
+    );
+    svg.append(hoverLine, hoverDot, ...hoverExtraDots);
 
     const overlay = svgEl("rect", {
       x: pad.left,
@@ -268,8 +321,27 @@ export function renderLineChart(
       hoverDot.setAttribute("cx", String(nearest.x));
       hoverDot.setAttribute("cy", String(nearest.y));
       hoverDot.setAttribute("opacity", "1");
+
+      const extraText = extras
+        .map((series, index) => {
+          const point = extraCoords[index].find(
+            (candidate) => candidate.point.date === nearest.point.date,
+          );
+          const dot = hoverExtraDots[index];
+          if (!point) {
+            dot.setAttribute("opacity", "0");
+            return "";
+          }
+          dot.setAttribute("cx", String(point.x));
+          dot.setAttribute("cy", String(point.y));
+          dot.setAttribute("opacity", "1");
+          const unit = series.unit ? ` ${series.unit}` : "";
+          return ` · ${formatNumber(point.point.value, series.digits ?? 1)}${unit}`;
+        })
+        .join("");
+
       const unit = options.unit ? ` ${options.unit}` : "";
-      tooltip.textContent = `${formatDateShort(nearest.point.date)} · ${formatNumber(nearest.point.value, options.digits ?? 1)}${unit}`;
+      tooltip.textContent = `${formatDateShort(nearest.point.date)} · ${formatNumber(nearest.point.value, options.digits ?? 1)}${unit}${extraText}`;
       tooltip.style.left = `${(nearest.x / width) * 100}%`;
       tooltip.style.top = `${(nearest.y / height) * 100}%`;
       tooltip.classList.add("visible");
@@ -277,6 +349,7 @@ export function renderLineChart(
     const leave = (): void => {
       hoverLine.setAttribute("opacity", "0");
       hoverDot.setAttribute("opacity", "0");
+      hoverExtraDots.forEach((dot) => dot.setAttribute("opacity", "0"));
       tooltip.classList.remove("visible");
     };
     overlay.addEventListener("pointermove", move);
