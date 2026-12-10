@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .admin_api import router as admin_router
 from .api import router
 from .auth_api import router as auth_router
 from .config import (
@@ -96,6 +97,7 @@ app.include_router(router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
 app.include_router(friends_router, prefix="/api")
 app.include_router(profile_router, prefix="/api")
+app.include_router(admin_router, prefix="/api")
 
 if FRONTEND_DIR.is_dir() and (FRONTEND_DIR / "index.html").is_file():
     for subdirectory in ("dist", "assets"):

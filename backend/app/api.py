@@ -14,13 +14,12 @@ from .config import MAX_UPLOAD_BYTES
 from .db import (
     delete_measurement,
     get_measurement,
+    get_pdf_job,
     list_measurements,
-    set_user_sex,
-    upsert_measurement,
 )
-from .pdf_parser import InBodyParseError, parse_inbody_pdf
+from .pdf_jobs import QueueUnavailable, enqueue_pdf
 from .rate_limit import check as check_rate_limit
-from .schemas import MeasurementOut
+from .schemas import MeasurementOut, PdfJobOut
 
 router = APIRouter()
 
@@ -95,7 +94,24 @@ def measurement(measurement_id: int, user: dict = Depends(get_current_user)) -> 
     return row
 
 
-@router.post("/measurements/upload", response_model=MeasurementOut, status_code=201)
+def _job_response(job: dict, user_id: int) -> dict:
+    measurement = (
+        get_measurement(user_id, job["measurement_id"])
+        if job.get("measurement_id")
+        else None
+    )
+    return {
+        "id": job["id"],
+        "status": job["status"],
+        "error": job.get("error"),
+        "error_code": job.get("error_code"),
+        "error_details": job.get("error_details"),
+        "measurement_id": job.get("measurement_id"),
+        "measurement": measurement,
+    }
+
+
+@router.post("/measurements/upload", response_model=PdfJobOut, status_code=202)
 async def upload_measurement(
     file: UploadFile = File(...),
     confirm_sex_change: bool = Form(False),
@@ -114,41 +130,24 @@ async def upload_measurement(
         raise HTTPException(status_code=400, detail="Файл не похож на PDF")
 
     try:
-        parsed = parse_inbody_pdf(payload)
-    except InBodyParseError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-    if (
-        parsed.sex
-        and user.get("sex")
-        and parsed.sex != user["sex"]
-        and not confirm_sex_change
-    ):
+        job = enqueue_pdf(user["id"], filename, payload, confirm_sex_change)
+    except QueueUnavailable as exc:
         raise HTTPException(
-            status_code=409,
-            detail={
-                "code": "sex_mismatch",
-                "message": (
-                    "В документе указан другой пол, чем в профиле. "
-                    "Проверьте, что выбрали правильный отчёт."
-                ),
-                "current_sex": user["sex"],
-                "document": {
-                    "name": parsed.name,
-                    "sex": parsed.sex,
-                    "age": parsed.age,
-                    "weight_kg": parsed.weight_kg,
-                    "measured_at": parsed.measured_at.isoformat(),
-                },
-            },
-        )
+            status_code=503,
+            detail=(
+                "Очередь обработки недоступна. Проверьте Redis и Celery-воркер "
+                "или включите CELERY_TASK_ALWAYS_EAGER для локального запуска."
+            ),
+        ) from exc
+    return _job_response(job, user["id"])
 
-    if parsed.sex and (not user.get("sex") or confirm_sex_change):
-        set_user_sex(user["id"], parsed.sex)
 
-    values = parsed.to_db_values()
-    values["source_filename"] = filename
-    return upsert_measurement(user["id"], values)
+@router.get("/pdf-jobs/{job_id}", response_model=PdfJobOut)
+def pdf_job(job_id: str, user: dict = Depends(get_current_user)) -> dict:
+    job = get_pdf_job(job_id)
+    if job is None or job["user_id"] != user["id"]:
+        raise HTTPException(status_code=404, detail="Задача не найдена")
+    return _job_response(job, user["id"])
 
 
 @router.delete("/measurements/{measurement_id}", status_code=204)

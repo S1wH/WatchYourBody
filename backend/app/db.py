@@ -26,6 +26,10 @@ CREATE TABLE IF NOT EXISTS users (
     verification_token_hash TEXT,
     verification_expires_at INTEGER,
     verification_sent_at    INTEGER,
+    is_admin                INTEGER NOT NULL DEFAULT 0,
+    password_reset_token_hash TEXT,
+    password_reset_expires_at INTEGER,
+    password_reset_sent_at   INTEGER,
     created_at              TEXT NOT NULL
 );
 
@@ -33,9 +37,41 @@ CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at INTEGER NOT NULL,
+    ip         TEXT,
+    user_agent TEXT,
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions (user_id);
+
+CREATE TABLE IF NOT EXISTS login_events (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    email      TEXT,
+    ip         TEXT,
+    user_agent TEXT,
+    success    INTEGER NOT NULL,
+    method     TEXT NOT NULL DEFAULT 'password',
+    reason     TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_login_events_user
+    ON login_events (user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS pdf_jobs (
+    id                  TEXT PRIMARY KEY,
+    user_id             INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    status              TEXT NOT NULL,
+    confirm_sex_change  INTEGER NOT NULL DEFAULT 0,
+    source_filename     TEXT,
+    file_path           TEXT,
+    error               TEXT,
+    error_code          TEXT,
+    error_details       TEXT,
+    measurement_id      INTEGER,
+    created_at          TEXT NOT NULL,
+    updated_at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pdf_jobs_user ON pdf_jobs (user_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS friendships (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -159,9 +195,33 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE users ADD COLUMN verification_sent_at INTEGER")
     if "sex" not in user_columns:
         conn.execute("ALTER TABLE users ADD COLUMN sex TEXT")
+    if "is_admin" not in user_columns:
+        conn.execute("ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0")
+    if "password_reset_token_hash" not in user_columns:
+        conn.execute("ALTER TABLE users ADD COLUMN password_reset_token_hash TEXT")
+    if "password_reset_expires_at" not in user_columns:
+        conn.execute("ALTER TABLE users ADD COLUMN password_reset_expires_at INTEGER")
+    if "password_reset_sent_at" not in user_columns:
+        conn.execute("ALTER TABLE users ADD COLUMN password_reset_sent_at INTEGER")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_users_verification ON users (verification_token_hash)"
     )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_users_reset ON users (password_reset_token_hash)"
+    )
+
+    session_columns = {row["name"] for row in conn.execute("PRAGMA table_info(sessions)")}
+    if "ip" not in session_columns:
+        conn.execute("ALTER TABLE sessions ADD COLUMN ip TEXT")
+    if "user_agent" not in session_columns:
+        conn.execute("ALTER TABLE sessions ADD COLUMN user_agent TEXT")
+
+    job_columns = {row["name"] for row in conn.execute("PRAGMA table_info(pdf_jobs)")}
+    if job_columns:
+        if "source_filename" not in job_columns:
+            conn.execute("ALTER TABLE pdf_jobs ADD COLUMN source_filename TEXT")
+        if "file_path" not in job_columns:
+            conn.execute("ALTER TABLE pdf_jobs ADD COLUMN file_path TEXT")
 
 
 def init_db() -> None:
@@ -338,11 +398,21 @@ def claim_orphan_measurements(user_id: int) -> None:
 # ---------------------------------------------------------------------------
 
 
-def create_session(token_hash: str, user_id: int, expires_at: int) -> None:
+def create_session(
+    token_hash: str,
+    user_id: int,
+    expires_at: int,
+    ip: str | None = None,
+    user_agent: str | None = None,
+) -> None:
     with connect() as conn:
         conn.execute(
-            "INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
-            (token_hash, user_id, expires_at, _now()),
+            """
+            INSERT INTO sessions
+                (token_hash, user_id, expires_at, ip, user_agent, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (token_hash, user_id, expires_at, ip, user_agent, _now()),
         )
 
 
@@ -365,6 +435,40 @@ def get_user_by_session(token_hash: str) -> dict[str, Any] | None:
 def delete_session(token_hash: str) -> None:
     with connect() as conn:
         conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+
+
+def delete_sessions_for_user(user_id: int, except_token_hash: str | None = None) -> int:
+    with connect() as conn:
+        if except_token_hash:
+            cursor = conn.execute(
+                "DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?",
+                (user_id, except_token_hash),
+            )
+        else:
+            cursor = conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+    return cursor.rowcount
+
+
+def list_sessions(user_id: int) -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT created_at, expires_at, ip, user_agent
+              FROM sessions
+             WHERE user_id = ?
+             ORDER BY created_at DESC
+            """,
+            (user_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def count_sessions(user_id: int) -> int:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?", (user_id,)
+        ).fetchone()
+    return int(row["n"]) if row else 0
 
 
 # ---------------------------------------------------------------------------
@@ -585,3 +689,198 @@ def are_friends(user_id: int, other_id: int) -> bool:
             (low, high),
         ).fetchone()
     return row is not None
+
+
+# ---------------------------------------------------------------------------
+# Password reset, admin, audit log and background jobs
+# ---------------------------------------------------------------------------
+
+
+def save_password_reset_token(user_id: int, token_hash: str, expires_at: int) -> None:
+    with connect() as conn:
+        conn.execute(
+            """
+            UPDATE users
+               SET password_reset_token_hash = ?,
+                   password_reset_expires_at = ?,
+                   password_reset_sent_at = ?
+             WHERE id = ?
+            """,
+            (token_hash, expires_at, int(time.time()), user_id),
+        )
+
+
+def find_user_by_password_reset(token_hash: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute(
+            """
+            SELECT * FROM users
+             WHERE password_reset_token_hash = ? AND password_reset_expires_at > ?
+            """,
+            (token_hash, int(time.time())),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def set_password(user_id: int, password_hash: str) -> None:
+    with connect() as conn:
+        conn.execute(
+            """
+            UPDATE users
+               SET password_hash = ?,
+                   password_reset_token_hash = NULL,
+                   password_reset_expires_at = NULL
+             WHERE id = ?
+            """,
+            (password_hash, user_id),
+        )
+
+
+def search_users(query: str = "", limit: int = 50) -> list[dict[str, Any]]:
+    pattern = f"%{query.strip()}%"
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, email, display_name, avatar_url, sex, friend_code,
+                   email_verified, is_admin, created_at
+              FROM users
+             WHERE email LIKE ? OR display_name LIKE ? OR friend_code = ?
+             ORDER BY created_at DESC, id DESC
+             LIMIT ?
+            """,
+            (pattern, pattern, query.strip().upper(), limit),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def set_admin(user_id: int, is_admin: bool) -> dict[str, Any] | None:
+    with connect() as conn:
+        conn.execute(
+            "UPDATE users SET is_admin = ? WHERE id = ?",
+            (1 if is_admin else 0, user_id),
+        )
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def count_measurements(user_id: int) -> int:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM measurements WHERE user_id = ?", (user_id,)
+        ).fetchone()
+    return int(row["n"]) if row else 0
+
+
+def record_login_event(
+    *,
+    user_id: int | None,
+    email: str | None,
+    ip: str | None,
+    user_agent: str | None,
+    success: bool,
+    method: str = "password",
+    reason: str | None = None,
+) -> None:
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO login_events
+                (user_id, email, ip, user_agent, success, method, reason, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                user_id,
+                email,
+                ip,
+                (user_agent or "")[:300] or None,
+                1 if success else 0,
+                method,
+                reason,
+                _now(),
+            ),
+        )
+
+
+def list_login_events(
+    user_id: int | None = None, limit: int = 100, offset: int = 0
+) -> list[dict[str, Any]]:
+    with connect() as conn:
+        if user_id is None:
+            rows = conn.execute(
+                """
+                SELECT le.*, u.display_name
+                  FROM login_events le
+                  LEFT JOIN users u ON u.id = le.user_id
+                 ORDER BY le.created_at DESC, le.id DESC
+                 LIMIT ? OFFSET ?
+                """,
+                (limit, offset),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT le.*, u.display_name
+                  FROM login_events le
+                  LEFT JOIN users u ON u.id = le.user_id
+                 WHERE le.user_id = ?
+                 ORDER BY le.created_at DESC, le.id DESC
+                 LIMIT ? OFFSET ?
+                """,
+                (user_id, limit, offset),
+            ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def create_pdf_job(
+    job_id: str,
+    user_id: int,
+    confirm_sex_change: bool,
+    source_filename: str | None = None,
+    file_path: str | None = None,
+) -> dict[str, Any]:
+    now = _now()
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO pdf_jobs
+                (id, user_id, status, confirm_sex_change, source_filename,
+                 file_path, created_at, updated_at)
+            VALUES (?, ?, 'pending', ?, ?, ?, ?, ?)
+            """,
+            (
+                job_id,
+                user_id,
+                1 if confirm_sex_change else 0,
+                source_filename,
+                file_path,
+                now,
+                now,
+            ),
+        )
+        row = conn.execute("SELECT * FROM pdf_jobs WHERE id = ?", (job_id,)).fetchone()
+    assert row is not None
+    return _row_to_job(row)
+
+
+def update_pdf_job(job_id: str, **fields: Any) -> None:
+    allowed = {"status", "error", "error_code", "error_details", "measurement_id"}
+    payload = {key: value for key, value in fields.items() if key in allowed}
+    payload["updated_at"] = _now()
+    assignments = ", ".join(f"{key} = :{key}" for key in payload)
+    payload["id"] = job_id
+    with connect() as conn:
+        conn.execute(f"UPDATE pdf_jobs SET {assignments} WHERE id = :id", payload)
+
+
+def _row_to_job(row: sqlite3.Row) -> dict[str, Any]:
+    data = dict(row)
+    raw = data.get("error_details")
+    data["error_details"] = json.loads(raw) if raw else None
+    data["confirm_sex_change"] = bool(data.get("confirm_sex_change"))
+    return data
+
+
+def get_pdf_job(job_id: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM pdf_jobs WHERE id = ?", (job_id,)).fetchone()
+    return _row_to_job(row) if row else None

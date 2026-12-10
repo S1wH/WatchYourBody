@@ -115,6 +115,9 @@ export const api = {
             body: form,
         });
     },
+    job(id) {
+        return request(`/api/pdf-jobs/${encodeURIComponent(id)}`);
+    },
     remove(id) {
         return request(`/api/measurements/${id}`, { method: "DELETE" });
     },
@@ -135,6 +138,12 @@ export const api = {
     },
     verifyEmail(token) {
         return request("/api/auth/verify-email", jsonInit({ token }));
+    },
+    forgotPassword(email) {
+        return request("/api/auth/forgot-password", jsonInit({ email }));
+    },
+    resetPassword(token, newPassword) {
+        return request("/api/auth/reset-password", jsonInit({ token, new_password: newPassword }));
     },
     register(email, password, displayName, inviteCode = "") {
         return request("/api/auth/register", jsonInit({
@@ -160,6 +169,31 @@ export const api = {
             const form = new FormData();
             form.append("file", file);
             return request("/api/profile/avatar", { method: "POST", body: form });
+        },
+    },
+    admin: {
+        users(query = "") {
+            return request(`/api/admin/users?query=${encodeURIComponent(query)}`);
+        },
+        user(id) {
+            return request(`/api/admin/users/${id}`);
+        },
+        resetPassword(id) {
+            return request(`/api/admin/users/${id}/reset-password`, {
+                method: "POST",
+            });
+        },
+        logoutAll(id) {
+            return request(`/api/admin/users/${id}/logout-all`, { method: "POST" });
+        },
+        setAdmin(id, isAdmin) {
+            return request(`/api/admin/users/${id}/admin`, {
+                ...jsonInit({ is_admin: isAdmin }, "PATCH"),
+            });
+        },
+        logins(userId) {
+            const suffix = userId === undefined ? "" : `?user_id=${userId}`;
+            return request(`/api/admin/logins${suffix}`);
         },
     },
     friends: {

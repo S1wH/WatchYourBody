@@ -4,11 +4,11 @@ import io
 import os
 
 import pytest
+from app import db
+from app.celery_app import celery
+from app.main import app
 from fastapi.testclient import TestClient
 from PIL import Image
-
-from app import db
-from app.main import app
 
 
 @pytest.fixture()
@@ -26,8 +26,12 @@ def client(tmp_path, monkeypatch):
         lambda *args, **kwargs: False,
     )
     monkeypatch.setattr("app.profile_api.DEV_MODE", True)
+    # Run Celery tasks in-process instead of needing a Redis worker.
+    celery.conf.task_always_eager = True
+    celery.conf.task_eager_propagates = False
     with TestClient(app) as test_client:
         yield test_client
+    celery.conf.task_always_eager = False
 
 
 def register(
@@ -282,6 +286,165 @@ def test_friends_flow(client: TestClient) -> None:
     assert carol["id"] != alice["id"]
 
 
+def test_password_reset_flow(client: TestClient, monkeypatch) -> None:
+    register_and_login(client, "reset@example.com", "Reset")
+    monkeypatch.setattr(
+        "app.auth_api.send_password_reset_email", lambda *args, **kwargs: False
+    )
+
+    response = client.post(
+        "/api/auth/forgot-password", json={"email": "reset@example.com"}
+    )
+    assert response.status_code == 200
+    reset_url = response.json()["verification_url"]
+    assert reset_url
+    token = reset_url.split("#reset=", 1)[1]
+
+    assert client.get("/api/auth/me").status_code == 200
+    reset = client.post(
+        "/api/auth/reset-password",
+        json={"token": token, "new_password": "newpassword123"},
+    )
+    assert reset.status_code == 200
+    assert client.get("/api/auth/me").status_code == 401
+
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={"email": "reset@example.com", "password": "password123"},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={"email": "reset@example.com", "password": "newpassword123"},
+        ).status_code
+        == 200
+    )
+
+
+def test_login_journal_records_events(client: TestClient) -> None:
+    register_and_login(client, "journal@example.com", "Journal")
+    client.post("/api/auth/logout")
+    client.post(
+        "/api/auth/login",
+        json={"email": "journal@example.com", "password": "wrong"},
+    )
+    client.post(
+        "/api/auth/login",
+        json={"email": "journal@example.com", "password": "password123"},
+    )
+
+    events = db.list_login_events(limit=10)
+    assert any(event["success"] and event["reason"] == "ok" for event in events)
+    assert any(
+        not event["success"] and event["reason"] == "bad_password"
+        for event in events
+    )
+
+
+def test_admin_panel(client: TestClient, monkeypatch) -> None:
+    admin = register_and_login(client, "admin@example.com", "Admin")
+    db.set_admin(admin["id"], True)
+
+    target_client = TestClient(app)
+    target = register_and_login(target_client, "target@example.com", "Target")
+
+    assert target_client.get("/api/admin/users").status_code == 403
+
+    found = client.get("/api/admin/users", params={"query": "target"}).json()
+    assert any(item["id"] == target["id"] for item in found)
+
+    details = client.get(f"/api/admin/users/{target['id']}")
+    assert details.status_code == 200
+    assert details.json()["user"]["email"] == "target@example.com"
+    assert len(details.json()["sessions"]) == 1
+
+    terminated = client.post(f"/api/admin/users/{target['id']}/logout-all")
+    assert terminated.status_code == 200
+    assert terminated.json()["sessions_terminated"] == 1
+    assert target_client.get("/api/auth/me").status_code == 401
+
+    monkeypatch.setattr(
+        "app.admin_api.send_password_reset_email", lambda *args, **kwargs: False
+    )
+    monkeypatch.setattr("app.admin_api.DEV_MODE", True)
+    reset = client.post(f"/api/admin/users/{target['id']}/reset-password")
+    assert reset.status_code == 200
+    assert reset.json()["verification_url"]
+
+    promoted = client.patch(
+        f"/api/admin/users/{target['id']}/admin", json={"is_admin": True}
+    )
+    assert promoted.status_code == 200
+    assert promoted.json()["is_admin"] is True
+
+    assert (
+        client.patch(
+            f"/api/admin/users/{admin['id']}/admin", json={"is_admin": False}
+        ).status_code
+        == 400
+    )
+
+    journal = client.get("/api/admin/logins")
+    assert journal.status_code == 200
+    assert isinstance(journal.json(), list)
+
+
+def test_antivirus_blocks_infected_pdf(client: TestClient, monkeypatch) -> None:
+    from app.antivirus import VirusFound
+
+    register_and_login(client)
+
+    def infected(_payload: bytes) -> None:
+        raise VirusFound("Eicar-Test-Signature")
+
+    monkeypatch.setattr("app.pdf_jobs.scan_bytes", infected)
+    response = client.post(
+        "/api/measurements/upload",
+        files={"file": ("infected.pdf", b"%PDF-1.4\n%%EOF", "application/pdf")},
+    )
+    assert response.status_code == 202
+    job = response.json()
+    assert job["status"] == "error"
+    assert job["error_code"] == "virus_found"
+    assert "Eicar" in job["error"]
+    assert client.get("/api/measurements").json() == []
+
+
+def test_antivirus_unavailable_fails_the_job(client: TestClient, monkeypatch) -> None:
+    from app.antivirus import AntivirusError
+
+    register_and_login(client)
+
+    def unavailable(_payload: bytes) -> None:
+        raise AntivirusError("down")
+
+    monkeypatch.setattr("app.pdf_jobs.scan_bytes", unavailable)
+    response = client.post(
+        "/api/measurements/upload",
+        files={"file": ("scan.pdf", b"%PDF-1.4\n%%EOF", "application/pdf")},
+    )
+    assert response.status_code == 202
+    assert response.json()["error_code"] == "antivirus_unavailable"
+
+
+def test_queue_unavailable(client: TestClient, monkeypatch) -> None:
+    register_and_login(client)
+    from app.tasks import process_pdf
+
+    def broken_delay(*args, **kwargs):
+        raise RuntimeError("redis is down")
+
+    monkeypatch.setattr(process_pdf, "delay", broken_delay)
+    response = client.post(
+        "/api/measurements/upload",
+        files={"file": ("queue.pdf", b"%PDF-1.4\n%%EOF", "application/pdf")},
+    )
+    assert response.status_code == 503
+
+
 def test_profile_sex_and_email(client: TestClient) -> None:
     register_and_login(client)
 
@@ -328,6 +491,22 @@ def test_avatar_upload(client: TestClient) -> None:
         files={"file": ("avatar.txt", b"not an image", "text/plain")},
     )
     assert bad.status_code == 400
+
+
+def test_large_avatar_is_accepted(client: TestClient) -> None:
+    register_and_login(client)
+    noise = os.urandom(1000 * 1000 * 3)
+    image = Image.frombytes("RGB", (1000, 1000), noise)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    payload = buffer.getvalue()
+    assert len(payload) > 2 * 1024 * 1024  # the old limit
+
+    response = client.post(
+        "/api/profile/avatar",
+        files={"file": ("large.png", payload, "image/png")},
+    )
+    assert response.status_code == 200, response.text
 
 
 def test_security_headers(client: TestClient) -> None:
@@ -401,8 +580,10 @@ def test_sex_conflict_requires_confirmation(client: TestClient) -> None:
             "/api/measurements/upload",
             files={"file": ("inbody.pdf", handle, "application/pdf")},
         )
-    assert first.status_code == 201
-    first_measurement = first.json()
+    assert first.status_code == 202
+    first_job = first.json()
+    assert first_job["status"] == "done", first_job
+    first_measurement = first_job["measurement"]
     assert db.get_user_by_id(user["id"])["sex"] == "male"
 
     db.set_user_sex(user["id"], "female")
@@ -411,8 +592,12 @@ def test_sex_conflict_requires_confirmation(client: TestClient) -> None:
             "/api/measurements/upload",
             files={"file": ("inbody.pdf", handle, "application/pdf")},
         )
-    assert conflict.status_code == 409
-    detail = conflict.json()["detail"]
+    assert conflict.status_code == 202
+    conflict_job = conflict.json()
+    assert conflict_job["status"] == "confirmation"
+    assert conflict_job["error_code"] == "sex_mismatch"
+    assert conflict_job["measurement_id"] is None
+    detail = conflict_job["error_details"]
     assert detail["code"] == "sex_mismatch"
     assert detail["current_sex"] == "female"
     assert detail["document"]["sex"] == "male"
@@ -431,7 +616,8 @@ def test_sex_conflict_requires_confirmation(client: TestClient) -> None:
             data={"confirm_sex_change": "true"},
             files={"file": ("inbody.pdf", handle, "application/pdf")},
         )
-    assert confirmed.status_code == 201
+    assert confirmed.status_code == 202
+    assert confirmed.json()["status"] == "done"
     assert db.get_user_by_id(user["id"])["sex"] == "male"
 
 
@@ -446,13 +632,20 @@ def test_upload_inbody_report(client: TestClient) -> None:
             "/api/measurements/upload",
             files={"file": ("inbody.pdf", handle, "application/pdf")},
         )
-    assert response.status_code == 201
-    data = response.json()
+    assert response.status_code == 202
+    job = response.json()
+    assert job["status"] == "done", job
+    data = job["measurement"]
     assert data["weight_kg"] == 75.7
     assert data["segments"]["muscle"]["torso"]["kg"] == 26.18
 
     listed = client.get("/api/measurements").json()
     assert len(listed) == 1
+
+    other = TestClient(app)
+    register_and_login(other, "other@example.com", "Other")
+    assert client.get(f"/api/pdf-jobs/{job['id']}").status_code == 200
+    assert other.get(f"/api/pdf-jobs/{job['id']}").status_code == 404
 
     assert client.delete(f"/api/measurements/{data['id']}").status_code == 204
     assert client.get("/api/measurements").json() == []

@@ -1,9 +1,18 @@
-import { ApiError, api } from "../api.js";
+import { api } from "../api.js";
 import { confirmDocument, viewHead } from "../components.js";
 import { h } from "../dom.js";
 import { formatDate, formatMetric } from "../format.js";
 import { icons } from "../icons.js";
 const MAX_MB = 15;
+const TERMINAL_JOB_STATUSES = new Set(["done", "error", "confirmation"]);
+async function waitForJob(initial) {
+    let job = initial;
+    for (let attempt = 0; attempt < 120 && !TERMINAL_JOB_STATUSES.has(job.status); attempt += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1200));
+        job = await api.job(job.id);
+    }
+    return job;
+}
 function asSexConflict(details) {
     if (!details || typeof details !== "object")
         return null;
@@ -77,34 +86,49 @@ export function renderImport(ctx) {
         zone.replaceChildren(h("div", { class: "spinner" }), h("h2", null, "Распознаём отчёт…"), h("p", { class: "muted" }, file.name));
         let retry = false;
         try {
-            const measurement = await api.upload(file, confirmSexChange);
-            await ctx.reload();
-            const updatedUser = await ctx.reloadUser();
-            const existed = knownDates.has(measurement.measured_at);
-            const sexNote = updatedUser && updatedUser.sex !== previousSex
-                ? "Пол в профиле обновлён по документу."
-                : "";
-            result.replaceChildren(renderResult(measurement, existed, sexNote));
-            ctx.toast(existed ? "Измерение за эту дату обновлено" : "Отчёт добавлен в дневник", "success");
-            result.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        }
-        catch (error) {
-            const conflict = error instanceof ApiError && error.status === 409
-                ? asSexConflict(error.details)
-                : null;
-            if (conflict && !confirmSexChange) {
-                retry = await confirmDocument({
-                    title: "Проверьте отчёт",
-                    message: conflict.message,
-                    currentSex: conflict.current_sex,
-                    document: conflict.document,
-                    confirmLabel: "Да, это мой отчёт",
-                });
+            const queued = await api.upload(file, confirmSexChange);
+            const job = await waitForJob(queued);
+            if (job.status === "done" && job.measurement) {
+                const measurement = job.measurement;
+                await ctx.reload();
+                const updatedUser = await ctx.reloadUser();
+                const existed = knownDates.has(measurement.measured_at);
+                const sexNote = updatedUser && updatedUser.sex !== previousSex
+                    ? "Пол в профиле обновлён по документу."
+                    : "";
+                result.replaceChildren(renderResult(measurement, existed, sexNote));
+                ctx.toast(existed ? "Измерение за эту дату обновлено" : "Отчёт добавлен в дневник", "success");
+                result.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }
+            else if (job.status === "confirmation") {
+                const conflict = asSexConflict(job.error_details);
+                if (conflict && !confirmSexChange) {
+                    retry = await confirmDocument({
+                        title: "Проверьте отчёт",
+                        message: conflict.message,
+                        currentSex: conflict.current_sex,
+                        document: conflict.document,
+                        confirmLabel: "Да, это мой отчёт",
+                    });
+                    if (!retry) {
+                        result.replaceChildren(h("p", { class: "muted" }, "Загрузка отменена: пол в документе не совпал с профилем."));
+                    }
+                }
+                else {
+                    result.replaceChildren(renderError(new Error(job.error ?? "Нужно подтверждение отчёта")));
+                }
+            }
+            else if (job.status === "error") {
+                result.replaceChildren(renderError(new Error(job.error ?? "Не удалось обработать отчёт")));
+                ctx.toast(job.error ?? "Не удалось обработать отчёт", "error");
             }
             else {
-                result.replaceChildren(renderError(error));
-                ctx.toast(error instanceof Error ? error.message : "Не удалось распознать отчёт", "error");
+                result.replaceChildren(renderError(new Error("Обработка заняла слишком много времени. Попробуйте ещё раз.")));
             }
+        }
+        catch (error) {
+            result.replaceChildren(renderError(error));
+            ctx.toast(error instanceof Error ? error.message : "Не удалось распознать отчёт", "error");
         }
         finally {
             busy = false;

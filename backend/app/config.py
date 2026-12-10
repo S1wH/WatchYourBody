@@ -56,6 +56,19 @@ TRUST_PROXY = _flag(os.getenv("WYB_TRUST_PROXY"), False)
 # Serve /docs and /openapi.json outside development.
 ENABLE_DOCS = _flag(os.getenv("WYB_ENABLE_DOCS"), False)
 
+# Background PDF processing (Celery + Redis).
+REDIS_URL = os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0")
+CELERY_TASK_ALWAYS_EAGER = _flag(os.getenv("CELERY_TASK_ALWAYS_EAGER"), False)
+UPLOAD_DIR = _resolve_path(
+    os.getenv("WYB_UPLOAD_DIR"),
+    PROJECT_ROOT / "backend" / "data" / "uploads",
+)
+
+# ClamAV antivirus (clamd daemon).
+CLAMAV_HOST = os.getenv("CLAMAV_HOST", "")
+CLAMAV_PORT = int(os.getenv("CLAMAV_PORT", "3310"))
+CLAMAV_TIMEOUT = int(os.getenv("CLAMAV_TIMEOUT", "20"))
+
 # Show the verification link in API responses instead of sending e-mail.
 # Useful locally; keep off in production.
 DEV_MODE = _flag(os.getenv("WYB_DEV_MODE"), False)

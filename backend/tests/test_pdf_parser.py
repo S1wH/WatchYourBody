@@ -10,7 +10,6 @@ from __future__ import annotations
 import os
 
 import pytest
-
 from app.pdf_parser import (
     _clean_measurement,
     _extract_layout,

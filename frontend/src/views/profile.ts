@@ -2,6 +2,11 @@ import { api } from "../api.js";
 import { avatarEl, viewHead } from "../components.js";
 import { h } from "../dom.js";
 import { sexLabel } from "../format.js";
+import {
+  FONT_SCALES,
+  applyFontScale,
+  currentFontScale,
+} from "../settings.js";
 import type { AppContext, Sex, User } from "../types.js";
 
 const SEX_OPTIONS: { value: Sex; label: string; symbol: string }[] = [
@@ -238,13 +243,33 @@ export function renderProfile(ctx: AppContext): HTMLElement {
     saveButton,
   );
 
+  const fontButtons = FONT_SCALES.map((option) =>
+    h(
+      "button",
+      {
+        type: "button",
+        class: `font-option${currentFontScale() === option.value ? " active" : ""}`,
+        onclick: () => {
+          applyFontScale(option.value);
+          fontButtons.forEach((button, index) => {
+            button.classList.toggle(
+              "active",
+              FONT_SCALES[index].value === option.value,
+            );
+          });
+        },
+      },
+      option.label,
+    ),
+  );
+
   return h(
     "section",
     { class: "view" },
     viewHead("Аккаунт", "Профиль"),
     h(
       "div",
-      { class: "profile-single" },
+      { class: "profile-layout" },
       h(
         "article",
         { class: "card profile-card" },
@@ -269,6 +294,30 @@ export function renderProfile(ctx: AppContext): HTMLElement {
         ),
         h("div", { class: "profile-divider" }),
         form,
+      ),
+      h(
+        "aside",
+        { class: "settings-card card" },
+        h("h2", null, "Настройки"),
+        h(
+          "div",
+          { class: "settings-row" },
+          h(
+            "div",
+            null,
+            h("strong", null, "Размер шрифта"),
+            h(
+              "p",
+              { class: "muted" },
+              "Крупнее текст в приложении. Настройка сохраняется в браузере.",
+            ),
+          ),
+          h(
+            "div",
+            { class: "font-scale", role: "group", "aria-label": "Размер шрифта" },
+            ...fontButtons,
+          ),
+        ),
       ),
     ),
   );

@@ -10,13 +10,14 @@ import secrets
 import time
 from typing import Any
 
-from fastapi import HTTPException, Request, Response
+from fastapi import Depends, HTTPException, Request, Response
 
 from . import db
 from .config import PUBLIC_URL, SECURE_COOKIES, SESSION_DAYS
 
 SESSION_COOKIE = "wyb_session"
 VERIFICATION_TTL_SECONDS = 24 * 3600
+PASSWORD_RESET_TTL_SECONDS = 3600
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _SCRYPT_N = 2**14
@@ -114,12 +115,18 @@ def clear_session_cookie(response: Response) -> None:
     response.delete_cookie(SESSION_COOKIE, path="/")
 
 
-def create_session(user_id: int) -> str:
+def create_session(
+    user_id: int,
+    ip: str | None = None,
+    user_agent: str | None = None,
+) -> str:
     token = secrets.token_urlsafe(32)
     db.create_session(
         hash_token(token),
         user_id,
         int(time.time()) + SESSION_DAYS * 24 * 3600,
+        ip=ip,
+        user_agent=user_agent,
     )
     return token
 
@@ -138,6 +145,12 @@ def get_current_user(request: Request) -> dict[str, Any]:
     return user
 
 
+def get_admin_user(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    if not user.get("is_admin"):
+        raise HTTPException(status_code=403, detail="Нужны права администратора")
+    return user
+
+
 def public_user(user: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": user["id"],
@@ -148,6 +161,7 @@ def public_user(user: dict[str, Any]) -> dict[str, Any]:
         "friend_code": user["friend_code"],
         "has_password": bool(user["password_hash"]),
         "email_verified": bool(user.get("email_verified", 1)),
+        "is_admin": bool(user.get("is_admin", 0)),
     }
 
 
@@ -156,10 +170,18 @@ def public_user(user: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def _new_token(ttl_seconds: int) -> tuple[str, str, int]:
+    token = secrets.token_urlsafe(32)
+    return token, hash_token(token), int(time.time()) + ttl_seconds
+
+
 def new_verification_token() -> tuple[str, str, int]:
     """Return (raw token, token hash, unix expiry)."""
-    token = secrets.token_urlsafe(32)
-    return token, hash_token(token), int(time.time()) + VERIFICATION_TTL_SECONDS
+    return _new_token(VERIFICATION_TTL_SECONDS)
+
+
+def new_password_reset_token() -> tuple[str, str, int]:
+    return _new_token(PASSWORD_RESET_TTL_SECONDS)
 
 
 def public_base_url(request: Request) -> str:

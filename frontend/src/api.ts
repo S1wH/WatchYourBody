@@ -1,9 +1,13 @@
 import type {
+  AdminUser,
+  AdminUserDetails,
   AuthProviders,
   Friend,
   FriendProgress,
   FriendRequests,
+  LoginEvent,
   Measurement,
+  PdfJob,
   ProfileUpdateResult,
   RegisterResult,
   User,
@@ -124,14 +128,17 @@ export const api = {
   list(): Promise<Measurement[]> {
     return request<Measurement[]>("/api/measurements");
   },
-  upload(file: File, confirmSexChange = false): Promise<Measurement> {
+  upload(file: File, confirmSexChange = false): Promise<PdfJob> {
     const form = new FormData();
     form.append("file", file);
     form.append("confirm_sex_change", confirmSexChange ? "true" : "false");
-    return request<Measurement>("/api/measurements/upload", {
+    return request<PdfJob>("/api/measurements/upload", {
       method: "POST",
       body: form,
     });
+  },
+  job(id: string): Promise<PdfJob> {
+    return request<PdfJob>(`/api/pdf-jobs/${encodeURIComponent(id)}`);
   },
   remove(id: number): Promise<void> {
     return request<void>(`/api/measurements/${id}`, { method: "DELETE" });
@@ -154,6 +161,18 @@ export const api = {
   },
   verifyEmail(token: string): Promise<{ detail: string }> {
     return request<{ detail: string }>("/api/auth/verify-email", jsonInit({ token }));
+  },
+  forgotPassword(email: string): Promise<RegisterResult> {
+    return request<RegisterResult>(
+      "/api/auth/forgot-password",
+      jsonInit({ email }),
+    );
+  },
+  resetPassword(token: string, newPassword: string): Promise<{ detail: string }> {
+    return request<{ detail: string }>(
+      "/api/auth/reset-password",
+      jsonInit({ token, new_password: newPassword }),
+    );
   },
   register(
     email: string,
@@ -195,6 +214,37 @@ export const api = {
       const form = new FormData();
       form.append("file", file);
       return request<User>("/api/profile/avatar", { method: "POST", body: form });
+    },
+  },
+
+  admin: {
+    users(query = ""): Promise<AdminUser[]> {
+      return request<AdminUser[]>(
+        `/api/admin/users?query=${encodeURIComponent(query)}`,
+      );
+    },
+    user(id: number): Promise<AdminUserDetails> {
+      return request<AdminUserDetails>(`/api/admin/users/${id}`);
+    },
+    resetPassword(id: number): Promise<RegisterResult> {
+      return request<RegisterResult>(`/api/admin/users/${id}/reset-password`, {
+        method: "POST",
+      });
+    },
+    logoutAll(id: number): Promise<{ sessions_terminated: number }> {
+      return request<{ sessions_terminated: number }>(
+        `/api/admin/users/${id}/logout-all`,
+        { method: "POST" },
+      );
+    },
+    setAdmin(id: number, isAdmin: boolean): Promise<User> {
+      return request<User>(`/api/admin/users/${id}/admin`, {
+        ...jsonInit({ is_admin: isAdmin }, "PATCH"),
+      });
+    },
+    logins(userId?: number): Promise<LoginEvent[]> {
+      const suffix = userId === undefined ? "" : `?user_id=${userId}`;
+      return request<LoginEvent[]>(`/api/admin/logins${suffix}`);
     },
   },
 

@@ -60,3 +60,14 @@ def send_verification_email(to: str, name: str, url: str) -> bool:
         "Ссылка действует 24 часа. Если вы не регистрировались, просто проигнорируйте письмо.\n"
     )
     return send_email(to, subject, text)
+
+
+def send_password_reset_email(to: str, name: str, url: str) -> bool:
+    subject = "Сброс пароля в WatchYourBody"
+    text = (
+        f"Привет, {name}!\n\n"
+        "Кто-то запросил сброс пароля в WatchYourBody. Если это были вы, откройте ссылку:\n"
+        f"{url}\n\n"
+        "Ссылка действует 1 час. Если вы не запрашивали сброс, просто проигнорируйте письмо.\n"
+    )
+    return send_email(to, subject, text)

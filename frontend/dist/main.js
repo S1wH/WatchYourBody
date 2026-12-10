@@ -3,6 +3,8 @@ import { avatarEl } from "./components.js";
 import { h } from "./dom.js";
 import { sexLabel } from "./format.js";
 import { icons } from "./icons.js";
+import { loadFontScale } from "./settings.js";
+import { renderAdmin } from "./views/admin.js";
 import { renderAuth } from "./views/auth.js";
 import { renderBody } from "./views/body.js";
 import { renderCharts } from "./views/charts.js";
@@ -17,6 +19,7 @@ const ROUTES = [
     "friends",
     "import",
     "profile",
+    "admin",
 ];
 const NAV = [
     { route: "overview", label: "Обзор", icon: icons.overview },
@@ -34,6 +37,7 @@ let providers = {
     email: true,
     invite_required: false,
 };
+let pendingResetToken = null;
 function currentRoute() {
     const hash = window.location.hash.replace(/^#\/?/, "");
     return ROUTES.includes(hash) ? hash : "overview";
@@ -99,7 +103,17 @@ function renderUserMenu() {
                 .closest("details")
                 ?.removeAttribute("open");
         },
-    }, h("span", { class: "btn-icon", html: icons.profile }), "Профиль"), h("div", { class: "friend-code-inline" }, h("span", { class: "muted" }, "Код для друзей"), h("strong", null, user.friend_code)), h("button", {
+    }, h("span", { class: "btn-icon", html: icons.profile }), "Профиль"), user.is_admin
+        ? h("a", {
+            class: "user-menu-link",
+            href: "#/admin",
+            onclick: (event) => {
+                event.currentTarget
+                    .closest("details")
+                    ?.removeAttribute("open");
+            },
+        }, h("span", { class: "btn-icon", html: icons.friends }), "Админ-панель")
+        : null, h("div", { class: "friend-code-inline" }, h("span", { class: "muted" }, "Код для друзей"), h("strong", null, user.friend_code)), h("button", {
         class: "btn btn-ghost user-logout",
         type: "button",
         onclick: () => {
@@ -109,6 +123,7 @@ function renderUserMenu() {
 }
 async function handleAuthenticated(authUser) {
     user = authUser;
+    pendingResetToken = null;
     document.body.classList.remove("auth-mode");
     await reload();
     if (!window.location.hash) {
@@ -124,6 +139,7 @@ async function logout() {
         // The local session is cleared even if the network request failed.
     }
     user = null;
+    pendingResetToken = null;
     state.measurements = [];
     try {
         providers = await api.providers();
@@ -138,13 +154,17 @@ function render() {
     const viewRoot = document.getElementById("view");
     if (!viewRoot)
         return;
-    if (!user) {
+    if (!user || pendingResetToken) {
         document.body.classList.add("auth-mode");
         updateNav(null);
         renderUserMenu();
         viewRoot.replaceChildren(renderAuth({
             providers,
             onAuthenticated: handleAuthenticated,
+            resetToken: pendingResetToken,
+            onResetDone: () => {
+                pendingResetToken = null;
+            },
         }));
         return;
     }
@@ -183,6 +203,9 @@ function render() {
             break;
         case "profile":
             view = renderProfile(ctx);
+            break;
+        case "admin":
+            view = renderAdmin(ctx);
             break;
         default:
             view = renderOverview(ctx);
@@ -234,7 +257,23 @@ async function handleVerificationFragment() {
         window.history.replaceState(null, "", `${base}?auth_error=verification_failed`);
     }
 }
+function extractResetToken() {
+    const match = window.location.hash.match(/^#reset=(.+)$/);
+    if (!match)
+        return null;
+    let token = match[1];
+    try {
+        token = decodeURIComponent(token);
+    }
+    catch {
+        // Keep the raw value.
+    }
+    window.history.replaceState(null, "", window.location.pathname);
+    return token;
+}
 async function boot() {
+    loadFontScale();
+    pendingResetToken = extractResetToken();
     buildNav();
     updateThemeButton();
     document.getElementById("theme-toggle")?.addEventListener("click", () => {

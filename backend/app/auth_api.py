@@ -9,23 +9,24 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from . import db
 from .auth import (
+    clear_session_cookie,
     create_session,
     get_current_user,
     hash_password,
     hash_token,
+    new_password_reset_token,
     new_verification_token,
     normalize_email,
     public_base_url,
     public_user,
     session_token,
     set_session_cookie,
-    clear_session_cookie,
     valid_email,
     verify_password,
     verify_password_or_dummy,
 )
 from .config import DEV_MODE, INVITE_CODE, SMTP_HOST
-from .mailer import send_verification_email
+from .mailer import send_password_reset_email, send_verification_email
 from .rate_limit import check as check_rate_limit
 from .rate_limit import client_ip
 from .schemas import (
@@ -34,6 +35,7 @@ from .schemas import (
     RegisterIn,
     RegisterResult,
     ResendVerificationIn,
+    ResetPasswordIn,
     UserOut,
     VerifyEmailIn,
 )
@@ -177,22 +179,111 @@ def verify_email(payload: VerifyEmailIn, request: Request) -> dict:
 def login(payload: LoginIn, request: Request, response: Response) -> dict:
     email = normalize_email(payload.email)
     ip = client_ip(request)
+    user_agent = request.headers.get("user-agent")
     check_rate_limit(f"login-ip:{ip}", 20, 300)
     check_rate_limit(f"login:{email}", 5, 300)
     user = db.get_user_by_email(email)
     if user is None:
         verify_password_or_dummy(payload.password, None)
+        db.record_login_event(
+            user_id=None,
+            email=email,
+            ip=ip,
+            user_agent=user_agent,
+            success=False,
+            reason="bad_password",
+        )
         raise HTTPException(status_code=401, detail="Неверная почта или пароль")
     if not verify_password(payload.password, user["password_hash"]):
+        db.record_login_event(
+            user_id=user["id"],
+            email=email,
+            ip=ip,
+            user_agent=user_agent,
+            success=False,
+            reason="bad_password",
+        )
         raise HTTPException(status_code=401, detail="Неверная почта или пароль")
     if not user["email_verified"]:
+        db.record_login_event(
+            user_id=user["id"],
+            email=email,
+            ip=ip,
+            user_agent=user_agent,
+            success=False,
+            reason="unverified",
+        )
         raise HTTPException(
             status_code=403,
             detail="Сначала подтвердите почту. Проверьте письмо или запросите его повторно.",
         )
-    token = create_session(user["id"])
+    token = create_session(user["id"], ip=ip, user_agent=user_agent)
+    db.record_login_event(
+        user_id=user["id"],
+        email=email,
+        ip=ip,
+        user_agent=user_agent,
+        success=True,
+        reason="ok",
+    )
     set_session_cookie(response, token, request)
     return public_user(user)
+
+
+@router.post("/forgot-password", response_model=RegisterResult)
+def forgot_password(payload: ResendVerificationIn, request: Request) -> dict:
+    check_rate_limit(f"forgot:{client_ip(request)}", 5, 600)
+    email = normalize_email(payload.email)
+    user = db.get_user_by_email(email)
+    result = {
+        "detail": "Если почта зарегистрирована, письмо со ссылкой отправлено.",
+        "email_sent": False,
+        "verification_url": None,
+    }
+    if user is None:
+        return result
+
+    sent_at = user.get("password_reset_sent_at")
+    if sent_at and time.time() - int(sent_at) < 60:
+        raise HTTPException(
+            status_code=429, detail="Письмо уже отправлено. Подождите минуту."
+        )
+
+    token, token_hash, expires_at = new_password_reset_token()
+    db.save_password_reset_token(user["id"], token_hash, expires_at)
+    url = f"{public_base_url(request)}/#reset={token}"
+    result["email_sent"] = send_password_reset_email(
+        user["email"], user["display_name"], url
+    )
+    if DEV_MODE:
+        result["verification_url"] = url
+    return result
+
+
+@router.post("/reset-password")
+def reset_password(payload: ResetPasswordIn, request: Request) -> dict:
+    check_rate_limit(f"reset:{client_ip(request)}", 10, 600)
+    if len(payload.new_password) < 8:
+        raise HTTPException(
+            status_code=400, detail="Пароль должен быть не короче 8 символов"
+        )
+    user = db.find_user_by_password_reset(hash_token(payload.token))
+    if user is None:
+        raise HTTPException(
+            status_code=400, detail="Ссылка сброса недействительна или истекла"
+        )
+    db.set_password(user["id"], hash_password(payload.new_password))
+    db.delete_sessions_for_user(user["id"])
+    db.record_login_event(
+        user_id=user["id"],
+        email=user["email"],
+        ip=client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+        success=True,
+        method="password_reset",
+        reason="completed",
+    )
+    return {"detail": "Пароль изменён. Войдите с новым паролем."}
 
 
 @router.post("/logout", status_code=204)

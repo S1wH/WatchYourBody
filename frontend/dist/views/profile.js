@@ -2,6 +2,7 @@ import { api } from "../api.js";
 import { avatarEl, viewHead } from "../components.js";
 import { h } from "../dom.js";
 import { sexLabel } from "../format.js";
+import { FONT_SCALES, applyFontScale, currentFontScale, } from "../settings.js";
 const SEX_OPTIONS = [
     { value: "male", label: "Мужской", symbol: "♂" },
     { value: "female", label: "Женский", symbol: "♀" },
@@ -166,6 +167,16 @@ export function renderProfile(ctx) {
             }
         },
     }, h("label", { class: "field" }, h("span", null, "Почта"), emailInput, h("span", { class: "profile-email-line" }, emailStatus, resendButton)), h("label", { class: "field" }, h("span", null, "Текущий пароль"), currentPasswordInput, h("small", { class: "muted" }, "Нужен только для смены почты.")), h("div", { class: "field" }, h("span", null, "Пол"), sexChoice, h("small", { class: "muted" }, "Пол определяет схему тела: мужскую или женскую.")), error, notice, saveButton);
-    return h("section", { class: "view" }, viewHead("Аккаунт", "Профиль"), h("div", { class: "profile-single" }, h("article", { class: "card profile-card" }, h("div", { class: "profile-identity" }, avatarBox, h("div", { class: "profile-identity-copy" }, identityName, identityEmail, sexBadge)), h("div", { class: "profile-avatar-actions" }, avatarButton, fileInput, h("p", { class: "hint muted" }, "JPG, PNG или WebP, до 15 МБ")), h("div", { class: "profile-divider" }), form)));
+    const fontButtons = FONT_SCALES.map((option) => h("button", {
+        type: "button",
+        class: `font-option${currentFontScale() === option.value ? " active" : ""}`,
+        onclick: () => {
+            applyFontScale(option.value);
+            fontButtons.forEach((button, index) => {
+                button.classList.toggle("active", FONT_SCALES[index].value === option.value);
+            });
+        },
+    }, option.label));
+    return h("section", { class: "view" }, viewHead("Аккаунт", "Профиль"), h("div", { class: "profile-layout" }, h("article", { class: "card profile-card" }, h("div", { class: "profile-identity" }, avatarBox, h("div", { class: "profile-identity-copy" }, identityName, identityEmail, sexBadge)), h("div", { class: "profile-avatar-actions" }, avatarButton, fileInput, h("p", { class: "hint muted" }, "JPG, PNG или WebP, до 15 МБ")), h("div", { class: "profile-divider" }), form), h("aside", { class: "settings-card card" }, h("h2", null, "Настройки"), h("div", { class: "settings-row" }, h("div", null, h("strong", null, "Размер шрифта"), h("p", { class: "muted" }, "Крупнее текст в приложении. Настройка сохраняется в браузере.")), h("div", { class: "font-scale", role: "group", "aria-label": "Размер шрифта" }, ...fontButtons)))));
 }
 //# sourceMappingURL=profile.js.map

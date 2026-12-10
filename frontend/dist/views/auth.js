@@ -32,15 +32,19 @@ export function renderAuth(options) {
         autocomplete: "name",
         placeholder: "Как вас зовут",
     });
-    const nameField = h("label", { class: "field register-only" }, h("span", null, "Имя"), nameInput);
     const inviteInput = h("input", {
         type: "text",
         name: "invite",
         placeholder: "Код от того, кто вас пригласил",
         autocomplete: "off",
     });
-    const inviteField = h("label", { class: "field invite-only" }, h("span", null, "Код приглашения"), inviteInput);
+    const emailField = h("label", { class: "field" }, h("span", null, "Почта"), emailInput);
+    const passwordField = h("label", { class: "field" }, h("span", null, "Пароль"), passwordInput);
+    const nameField = h("label", { class: "field" }, h("span", null, "Имя"), nameInput);
+    const inviteField = h("label", { class: "field" }, h("span", null, "Код приглашения"), inviteInput);
     const submit = h("button", { class: "btn btn-primary auth-submit", type: "submit" }, "Войти");
+    const forgotRow = h("div", { class: "auth-links" }, h("button", { class: "text-button", type: "button", onclick: () => setMode("forgot") }, "Забыли пароль?"));
+    const backRow = h("div", { class: "auth-links" }, h("button", { class: "text-button", type: "button", onclick: () => setMode("login") }, "Вернуться ко входу"));
     const form = h("form", {
         class: "auth-form",
         onsubmit: async (event) => {
@@ -48,9 +52,20 @@ export function renderAuth(options) {
             formError.textContent = "";
             notice.textContent = "";
             submit.disabled = true;
-            submit.textContent = mode === "login" ? "Входим…" : "Создаём аккаунт…";
+            submit.textContent =
+                mode === "login"
+                    ? "Входим…"
+                    : mode === "register"
+                        ? "Создаём аккаунт…"
+                        : "Отправляем…";
             try {
-                if (mode === "login") {
+                if (mode === "forgot") {
+                    const result = await api.forgotPassword(emailInput.value.trim());
+                    showNotice(result.email_sent
+                        ? "Письмо со ссылкой отправлено."
+                        : "Если почта зарегистрирована, письмо со ссылкой отправлено.", "info", result.verification_url);
+                }
+                else if (mode === "login") {
                     const user = await api.login(emailInput.value.trim(), passwordInput.value);
                     await options.onAuthenticated(user);
                 }
@@ -65,32 +80,58 @@ export function renderAuth(options) {
                     resendRow.hidden = false;
                 }
                 formError.textContent =
-                    error instanceof Error ? error.message : "Не получилось. Попробуйте ещё раз.";
+                    error instanceof Error
+                        ? error.message
+                        : "Не получилось. Попробуйте ещё раз.";
             }
             finally {
                 submit.disabled = false;
-                submit.textContent = mode === "login" ? "Войти" : "Зарегистрироваться";
+                submit.textContent =
+                    mode === "login"
+                        ? "Войти"
+                        : mode === "register"
+                            ? "Зарегистрироваться"
+                            : "Отправить ссылку";
             }
         },
-    }, h("label", { class: "field" }, h("span", null, "Почта"), emailInput), h("label", { class: "field" }, h("span", null, "Пароль"), passwordInput), nameField, inviteField, formError, submit);
+    }, emailField, passwordField, nameField, inviteField, formError, submit, forgotRow, backRow);
     const loginTab = h("button", { type: "button", class: "active", onclick: () => setMode("login") }, "Вход");
     const registerTab = h("button", { type: "button", onclick: () => setMode("register") }, "Регистрация");
     const tabs = h("div", { class: "segmented auth-tabs" }, loginTab, registerTab);
     const verification = h("div", { class: "auth-verify", hidden: true });
+    const resetBox = h("div", { class: "auth-verify", hidden: true });
     const resendRow = h("div", { class: "auth-resend", hidden: true }, h("span", { class: "muted" }, "Не пришло письмо?"), h("button", { class: "text-button", type: "button", onclick: () => void resend() }, "Отправить ещё раз"));
     function setMode(next) {
         mode = next;
         loginTab.classList.toggle("active", next === "login");
         registerTab.classList.toggle("active", next === "register");
-        nameField.hidden = next === "login";
-        inviteField.hidden = next === "login" || !options.providers.invite_required;
-        passwordInput.autocomplete = next === "login" ? "current-password" : "new-password";
-        title.textContent = next === "login" ? "С возвращением" : "Создать аккаунт";
+        tabs.hidden = next === "forgot";
+        passwordField.hidden = next === "forgot";
+        nameField.hidden = next !== "register";
+        inviteField.hidden =
+            next !== "register" || !options.providers.invite_required;
+        forgotRow.hidden = next !== "login";
+        backRow.hidden = next !== "forgot";
+        passwordInput.autocomplete =
+            next === "login" ? "current-password" : "new-password";
+        title.textContent =
+            next === "login"
+                ? "С возвращением"
+                : next === "register"
+                    ? "Создать аккаунт"
+                    : "Восстановить пароль";
         subtitle.textContent =
             next === "login"
                 ? "Войдите, чтобы вести дневник тела и следить за прогрессом друзей."
-                : "Пара полей — и можно загружать первый отчёт InBody.";
-        submit.textContent = next === "login" ? "Войти" : "Зарегистрироваться";
+                : next === "register"
+                    ? "Пара полей — и можно загружать первый отчёт InBody."
+                    : "Введите почту аккаунта — пришлём ссылку для нового пароля.";
+        submit.textContent =
+            next === "login"
+                ? "Войти"
+                : next === "register"
+                    ? "Зарегистрироваться"
+                    : "Отправить ссылку";
         formError.textContent = "";
         resendRow.hidden = true;
     }
@@ -98,9 +139,8 @@ export function renderAuth(options) {
     function showNotice(text, kind, url) {
         notice.className = `auth-notice ${kind}`;
         notice.replaceChildren(text);
-        if (url) {
+        if (url)
             notice.append(" ", h("a", { href: url }, "Открыть ссылку"));
-        }
     }
     function showVerification(email, result) {
         pendingEmail = email;
@@ -142,13 +182,71 @@ export function renderAuth(options) {
         formError.textContent = "";
         try {
             const result = await api.resendVerification(email);
-            showNotice(result.email_sent ? "Письмо отправлено ещё раз." : "Если аккаунт существует, письмо отправлено.", "info", result.verification_url);
+            showNotice(result.email_sent
+                ? "Письмо отправлено ещё раз."
+                : "Если аккаунт существует, письмо отправлено.", "info", result.verification_url);
             resendRow.hidden = true;
         }
         catch (error) {
             formError.textContent =
                 error instanceof Error ? error.message : "Не удалось отправить письмо";
         }
+    }
+    function showReset(token) {
+        form.hidden = true;
+        tabs.hidden = true;
+        forgotRow.hidden = true;
+        backRow.hidden = true;
+        verification.hidden = true;
+        resetBox.hidden = false;
+        title.textContent = "Новый пароль";
+        subtitle.textContent = "Придумайте новый пароль для аккаунта.";
+        const newPassword = h("input", {
+            type: "password",
+            autocomplete: "new-password",
+            placeholder: "Минимум 8 символов",
+            required: true,
+            minLength: 8,
+        });
+        const resetError = h("p", { class: "auth-error", role: "alert" });
+        const resetSubmit = h("button", { class: "btn btn-primary auth-submit", type: "submit" }, "Сохранить пароль");
+        const resetForm = h("form", {
+            class: "auth-form",
+            onsubmit: async (event) => {
+                event.preventDefault();
+                resetError.textContent = "";
+                resetSubmit.disabled = true;
+                resetSubmit.textContent = "Сохраняем…";
+                try {
+                    await api.resetPassword(token, newPassword.value);
+                    options.onResetDone?.();
+                    resetBox.hidden = true;
+                    form.hidden = false;
+                    tabs.hidden = false;
+                    showNotice("Пароль изменён. Войдите с новым паролем.", "success");
+                    setMode("login");
+                }
+                catch (error) {
+                    resetError.textContent =
+                        error instanceof Error ? error.message : "Не удалось сменить пароль";
+                }
+                finally {
+                    resetSubmit.disabled = false;
+                    resetSubmit.textContent = "Сохранить пароль";
+                }
+            },
+        }, h("label", { class: "field" }, h("span", null, "Новый пароль"), newPassword), resetError, resetSubmit);
+        resetBox.replaceChildren(h("div", { class: "auth-verify-icon", html: icons.mail }), h("h2", null, "Сброс пароля"), h("p", { class: "muted" }, "Ссылка действует один час."), resetForm, h("button", {
+            class: "btn btn-ghost",
+            type: "button",
+            onclick: () => {
+                options.onResetDone?.();
+                resetBox.hidden = true;
+                form.hidden = false;
+                tabs.hidden = false;
+                setMode("login");
+            },
+        }, "Вернуться ко входу"));
     }
     const params = new URLSearchParams(window.location.search);
     if (params.get("email_verified") === "1") {
@@ -164,6 +262,9 @@ export function renderAuth(options) {
         const query = params.toString();
         window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
     }
-    return h("section", { class: "auth-view" }, h("div", { class: "auth-card card" }, h("div", { class: "auth-brand" }, h("span", { class: "brand-mark" }, "WY"), h("span", { class: "auth-brand-name" }, "WatchYourBody")), title, subtitle, tabs, form, resendRow, verification, notice, h("p", { class: "auth-legal muted" }, "Продолжая, вы соглашаетесь, что это личный трекер, а не медицинский сервис.")));
+    if (options.resetToken) {
+        showReset(options.resetToken);
+    }
+    return h("section", { class: "auth-view" }, h("div", { class: "auth-card card" }, h("div", { class: "auth-brand" }, h("span", { class: "brand-mark" }, "WY"), h("span", { class: "auth-brand-name" }, "WatchYourBody")), title, subtitle, tabs, form, resendRow, verification, resetBox, notice, h("p", { class: "auth-legal muted" }, "Продолжая, вы соглашаетесь, что это личный трекер, а не медицинский сервис.")));
 }
 //# sourceMappingURL=auth.js.map

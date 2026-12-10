@@ -43,6 +43,56 @@ export interface User {
   friend_code: string;
   has_password: boolean;
   email_verified: boolean;
+  is_admin: boolean;
+}
+
+export interface PdfJob {
+  id: string;
+  status: "pending" | "running" | "done" | "error" | "confirmation";
+  error: string | null;
+  error_code: string | null;
+  error_details: unknown;
+  measurement_id: number | null;
+  measurement: Measurement | null;
+}
+
+export interface AdminUser {
+  id: number;
+  email: string | null;
+  display_name: string;
+  avatar_url: string | null;
+  sex: Sex | null;
+  friend_code: string;
+  email_verified: boolean;
+  is_admin: boolean;
+  created_at: string;
+}
+
+export interface AdminSession {
+  created_at: string;
+  expires_at: number;
+  ip: string | null;
+  user_agent: string | null;
+}
+
+export interface LoginEvent {
+  id: number;
+  user_id: number | null;
+  email: string | null;
+  display_name: string | null;
+  ip: string | null;
+  user_agent: string | null;
+  success: boolean;
+  method: string;
+  reason: string | null;
+  created_at: string;
+}
+
+export interface AdminUserDetails {
+  user: User;
+  sessions: AdminSession[];
+  measurements_count: number;
+  recent_logins: LoginEvent[];
 }
 
 export interface ProfileUpdateResult {
@@ -120,7 +170,14 @@ export type MetricKey =
 
 export type BodyMode = "muscle" | "fat";
 export type RangeKey = "all" | "6m" | "1y";
-export type Route = "overview" | "charts" | "body" | "friends" | "import" | "profile";
+export type Route =
+  | "overview"
+  | "charts"
+  | "body"
+  | "friends"
+  | "import"
+  | "profile"
+  | "admin";
 export type Theme = "light" | "dark";
 
 export interface AppContext {
