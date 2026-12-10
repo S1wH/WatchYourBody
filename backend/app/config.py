@@ -73,6 +73,9 @@ CLAMAV_TIMEOUT = int(os.getenv("CLAMAV_TIMEOUT", "20"))
 # Useful locally; keep off in production.
 DEV_MODE = _flag(os.getenv("WYB_DEV_MODE"), False)
 
+# Optional: ensure this verified account has admin rights on startup.
+ADMIN_EMAIL = os.getenv("WYB_ADMIN_EMAIL", "").strip().lower()
+
 # Outgoing mail for e-mail verification.
 SMTP_HOST = os.getenv("SMTP_HOST", "")
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))

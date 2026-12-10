@@ -15,6 +15,7 @@ from .admin_api import router as admin_router
 from .api import router
 from .auth_api import router as auth_router
 from .config import (
+    ADMIN_EMAIL,
     ALLOWED_HOSTS,
     DEV_MODE,
     ENABLE_DOCS,
@@ -24,7 +25,7 @@ from .config import (
     SMTP_HOST,
     SMTP_PORT,
 )
-from .db import init_db
+from .db import get_user_by_email, init_db, set_admin
 from .friends_api import router as friends_router
 from .middleware import (
     BodySizeLimitMiddleware,
@@ -53,6 +54,15 @@ def _allowed_hosts() -> list[str]:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    if ADMIN_EMAIL:
+        admin_user = get_user_by_email(ADMIN_EMAIL)
+        if admin_user is not None and admin_user["email_verified"]:
+            set_admin(admin_user["id"], True)
+            logger.info("Admin rights ensured for %s", ADMIN_EMAIL)
+        else:
+            logger.warning(
+                "WYB_ADMIN_EMAIL is set, but there is no verified user with that e-mail"
+            )
     if SMTP_HOST:
         logger.info("SMTP configured: %s:%s", SMTP_HOST, SMTP_PORT)
     else:

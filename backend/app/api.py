@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from .auth import get_current_user
 from .config import MAX_UPLOAD_BYTES
 from .db import (
+    connect,
     delete_measurement,
     get_measurement,
     get_pdf_job,
@@ -46,6 +47,8 @@ _CSV_COLUMNS = (
 
 @router.get("/health")
 def health() -> dict[str, str]:
+    with connect() as conn:
+        conn.execute("SELECT 1")
     return {"status": "ok"}
 
 

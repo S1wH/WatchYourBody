@@ -260,18 +260,22 @@ WatchYourBody/
 │   └── dist/              # собранный JS
 ├── deploy/pythonanywhere/ # WSGI-вход
 ├── docker-compose.yml     # Redis + ClamAV
+├── Dockerfile             # образ для Hostless
+├── hostless.yaml          # конфиг Hostless.cloud
 ├── run.py                 # единая точка сборки/запуска
 ├── .env.example
-├── HOSTING.md
+├── HOSTING.md             # VPS и общий хостинг
+├── HOSTLESS.md            # деплой на Hostless.cloud
 ├── SECURITY.md
 └── README.md
 ```
 
 ## Хостинг
 
-Полная схема развёртывания — в [HOSTING.md](HOSTING.md).
+- **Hostless.cloud** — готовая конфигурация: [HOSTLESS.md](HOSTLESS.md) (`Dockerfile`, `hostless.yaml`).
+- **VPS / собственный сервер** — [HOSTING.md](HOSTING.md).
 
-Коротко: для Celery-воркера, Redis и ClamAV нужен сервер с постоянным диском и фоновыми процессами (VPS). Бесплатные PaaS обычно либо засыпают, либо теряют SQLite, либо не дают воркер и исходящий SMTP. Для запуска без фоновых процессов можно включить `CELERY_TASK_ALWAYS_EAGER=true`.
+Коротко: для Celery-воркера, Redis и ClamAV нужен сервер с постоянным диском и фоновыми процессами. На Hostless приложение уже собирается через Docker, а SQLite живёт на прикреплённом диске `/data`. Бесплатные PaaS обычно либо засыпают, либо теряют SQLite, либо не дают воркер и исходящий SMTP. Для запуска без фоновых процессов можно включить `CELERY_TASK_ALWAYS_EAGER=true`.
 
 ## Атрибуция
 
