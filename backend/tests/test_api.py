@@ -26,6 +26,10 @@ def client(tmp_path, monkeypatch):
         lambda *args, **kwargs: False,
     )
     monkeypatch.setattr("app.profile_api.DEV_MODE", True)
+    monkeypatch.setattr("app.pdf_jobs.UPLOAD_DIR", tmp_path / "uploads")
+    monkeypatch.setattr("app.chat_media.CHAT_MEDIA_DIR", tmp_path / "chat_media")
+    # No Redis listener in tests: local WebSocket fan-out is enough.
+    monkeypatch.setattr("app.main.start_realtime", lambda: None)
     # Run Celery tasks in-process instead of needing a Redis worker.
     celery.conf.task_always_eager = True
     celery.conf.task_eager_propagates = False
@@ -284,6 +288,162 @@ def test_friends_flow(client: TestClient) -> None:
     assert client.delete(f"/api/friends/{bob['id']}").status_code == 204
     assert bob_client.get(f"/api/friends/{alice['id']}/progress").status_code == 403
     assert carol["id"] != alice["id"]
+
+
+def test_chat_flow(client: TestClient) -> None:
+    alice = register_and_login(client, "alice@example.com", "Alice")
+    bob_client = TestClient(app)
+    bob = register_and_login(bob_client, "bob@example.com", "Bob")
+    carol_client = TestClient(app)
+    register_and_login(carol_client, "carol@example.com", "Carol")
+
+    assert (
+        client.post(
+            "/api/chats/conversations", json={"friend_id": bob["id"]}
+        ).status_code
+        == 403
+    )
+
+    bob_client.post(
+        "/api/friends/requests", json={"query": alice["friend_code"]}
+    )
+    request_id = client.get("/api/friends/requests").json()["incoming"][0][
+        "request_id"
+    ]
+    client.post(f"/api/friends/requests/{request_id}/accept")
+
+    created = client.post(
+        "/api/chats/conversations", json={"friend_id": bob["id"]}
+    )
+    assert created.status_code == 200
+    conversation = created.json()
+    assert conversation["peer"]["id"] == bob["id"]
+    again = client.post(
+        "/api/chats/conversations", json={"friend_id": bob["id"]}
+    )
+    assert again.json()["id"] == conversation["id"]
+
+    sent = client.post(
+        f"/api/chats/conversations/{conversation['id']}/messages",
+        json={"text": "Привет 👋"},
+    )
+    assert sent.status_code == 201
+    assert sent.json()["mine"] is True
+
+    bob_list = bob_client.get("/api/chats/conversations").json()
+    assert bob_list[0]["unread"] == 1
+    assert bob_list[0]["last_message"] == "Привет 👋"
+
+    page = bob_client.get(
+        f"/api/chats/conversations/{conversation['id']}/messages"
+    ).json()
+    assert len(page["messages"]) == 1
+    assert page["messages"][0]["mine"] is False
+    assert bob_client.get("/api/chats/conversations").json()[0]["unread"] == 0
+
+    reply = bob_client.post(
+        f"/api/chats/conversations/{conversation['id']}/messages",
+        json={"text": "Привет!"},
+    )
+    assert reply.status_code == 201
+
+    image_buffer = io.BytesIO()
+    Image.new("RGB", (80, 60), (200, 100, 50)).save(image_buffer, format="PNG")
+    media = client.post(
+        f"/api/chats/conversations/{conversation['id']}/media",
+        files={"file": ("photo.png", image_buffer.getvalue(), "image/png")},
+        data={"text": "Фото"},
+    )
+    assert media.status_code == 201, media.text
+    attachment = media.json()["attachment"]
+    assert attachment["kind"] == "image"
+    media_response = bob_client.get(attachment["url"])
+    assert media_response.status_code == 200
+    assert media_response.headers["content-type"].startswith("image/webp")
+    assert carol_client.get(attachment["url"]).status_code == 404
+
+    video = client.post(
+        f"/api/chats/conversations/{conversation['id']}/media",
+        files={
+            "file": (
+                "clip.mp4",
+                b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 32,
+                "video/mp4",
+            )
+        },
+    )
+    assert video.status_code == 201, video.text
+    assert video.json()["attachment"]["kind"] == "video"
+
+    note = client.post(
+        f"/api/chats/conversations/{conversation['id']}/media",
+        data={"kind": "video_note"},
+        files={
+            "file": (
+                "note.webm",
+                b"\x1a\x45\xdf\xa3" + b"\x00" * 32,
+                "video/webm",
+            )
+        },
+    )
+    assert note.status_code == 201, note.text
+    assert note.json()["attachment"]["kind"] == "video_note"
+
+    voice = client.post(
+        f"/api/chats/conversations/{conversation['id']}/media",
+        files={
+            "file": (
+                "voice.webm",
+                b"\x1a\x45\xdf\xa3" + b"\x00" * 32,
+                "audio/webm",
+            )
+        },
+    )
+    assert voice.status_code == 201, voice.text
+    assert voice.json()["attachment"]["kind"] == "audio"
+
+    bad = client.post(
+        f"/api/chats/conversations/{conversation['id']}/media",
+        files={"file": ("note.txt", b"hello", "text/plain")},
+    )
+    assert bad.status_code == 400
+    assert (
+        carol_client.get(
+            f"/api/chats/conversations/{conversation['id']}/messages"
+        ).status_code
+        == 404
+    )
+
+
+def test_chat_websocket_delivers_message(client: TestClient) -> None:
+    alice = register_and_login(client, "ws-alice@example.com", "Alice")
+    bob_client = TestClient(app)
+    bob = register_and_login(bob_client, "ws-bob@example.com", "Bob")
+
+    bob_client.post(
+        "/api/friends/requests", json={"query": alice["friend_code"]}
+    )
+    request_id = client.get("/api/friends/requests").json()["incoming"][0][
+        "request_id"
+    ]
+    client.post(f"/api/friends/requests/{request_id}/accept")
+
+    conversation = client.post(
+        "/api/chats/conversations", json={"friend_id": bob["id"]}
+    ).json()
+
+    with bob_client.websocket_connect("/api/chats/ws") as websocket:
+        sent = client.post(
+            f"/api/chats/conversations/{conversation['id']}/messages",
+            json={"text": "ping"},
+        )
+        assert sent.status_code == 201
+        event = websocket.receive_json()
+
+    assert event["type"] == "message"
+    assert event["conversation_id"] == conversation["id"]
+    assert event["message"]["text"] == "ping"
+    assert event["message"]["sender_name"] == "Alice"
 
 
 def test_password_reset_flow(client: TestClient, monkeypatch) -> None:

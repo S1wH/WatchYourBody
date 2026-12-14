@@ -8,9 +8,9 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from .config import MAX_UPLOAD_BYTES, PUBLIC_URL
+from .config import CHAT_MEDIA_MAX_BYTES, MAX_UPLOAD_BYTES, PUBLIC_URL
 
-MAX_BODY_BYTES = MAX_UPLOAD_BYTES + 2 * 1024 * 1024
+MAX_BODY_BYTES = max(MAX_UPLOAD_BYTES, CHAT_MEDIA_MAX_BYTES) + 2 * 1024 * 1024
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 CSP = (
@@ -24,7 +24,7 @@ CSP = (
     "script-src 'self'; "
     "connect-src 'self'; "
     "font-src 'self'; "
-    "media-src 'none'; "
+    "media-src 'self'; "
     "worker-src 'none'"
 )
 

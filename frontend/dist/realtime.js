@@ -1,0 +1,76 @@
+const handlers = new Set();
+let socket = null;
+let reconnectTimer = 0;
+let pingTimer = 0;
+let attempts = 0;
+let started = false;
+let disabled = false;
+export function connectRealtime() {
+    if (started)
+        return;
+    started = true;
+    disabled = false;
+    attempts = 0;
+    open();
+}
+export function disconnectRealtime() {
+    started = false;
+    disabled = false;
+    window.clearTimeout(reconnectTimer);
+    window.clearInterval(pingTimer);
+    socket?.close();
+    socket = null;
+}
+export function onChatEvent(handler) {
+    handlers.add(handler);
+    return () => {
+        handlers.delete(handler);
+    };
+}
+function open() {
+    if (!started || disabled)
+        return;
+    const protocol = window.location.protocol === "https:" ? "wss" : "ws";
+    try {
+        socket = new WebSocket(`${protocol}://${window.location.host}/api/chats/ws`);
+    }
+    catch {
+        return;
+    }
+    socket.addEventListener("open", () => {
+        attempts = 0;
+        window.clearInterval(pingTimer);
+        pingTimer = window.setInterval(() => {
+            if (socket?.readyState === WebSocket.OPEN)
+                socket.send("ping");
+        }, 25000);
+    });
+    socket.addEventListener("message", (event) => {
+        try {
+            const data = JSON.parse(String(event.data));
+            if (data.type === "message") {
+                handlers.forEach((handler) => handler(data));
+            }
+        }
+        catch {
+            // Ignore malformed frames.
+        }
+    });
+    socket.addEventListener("close", () => {
+        socket = null;
+        window.clearInterval(pingTimer);
+        if (!started)
+            return;
+        attempts += 1;
+        if (attempts > 8) {
+            disabled = true;
+            return;
+        }
+        const delay = Math.min(30000, 1000 * 2 ** Math.min(attempts, 5));
+        reconnectTimer = window.setTimeout(open, delay);
+    });
+    socket.addEventListener("error", () => {
+        socket?.close();
+    });
+}
+//# sourceMappingURL=realtime.js.map

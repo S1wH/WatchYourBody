@@ -2,6 +2,9 @@ import type {
   AdminUser,
   AdminUserDetails,
   AuthProviders,
+  ChatConversation,
+  ChatMessage,
+  ChatMessagePage,
   Friend,
   FriendProgress,
   FriendRequests,
@@ -245,6 +248,54 @@ export const api = {
     logins(userId?: number): Promise<LoginEvent[]> {
       const suffix = userId === undefined ? "" : `?user_id=${userId}`;
       return request<LoginEvent[]>(`/api/admin/logins${suffix}`);
+    },
+  },
+
+  chats: {
+    conversations(): Promise<ChatConversation[]> {
+      return request<ChatConversation[]>("/api/chats/conversations");
+    },
+    create(friendId: number): Promise<ChatConversation> {
+      return request<ChatConversation>(
+        "/api/chats/conversations",
+        jsonInit({ friend_id: friendId }),
+      );
+    },
+    messages(
+      conversationId: number,
+      beforeId?: number,
+    ): Promise<ChatMessagePage> {
+      const query = beforeId ? `?before_id=${beforeId}` : "";
+      return request<ChatMessagePage>(
+        `/api/chats/conversations/${conversationId}/messages${query}`,
+      );
+    },
+    send(conversationId: number, text: string): Promise<ChatMessage> {
+      return request<ChatMessage>(
+        `/api/chats/conversations/${conversationId}/messages`,
+        jsonInit({ text }),
+      );
+    },
+    markRead(conversationId: number): Promise<void> {
+      return request<void>(
+        `/api/chats/conversations/${conversationId}/read`,
+        { method: "POST" },
+      );
+    },
+    sendMedia(
+      conversationId: number,
+      file: File,
+      text = "",
+      kind = "",
+    ): Promise<ChatMessage> {
+      const form = new FormData();
+      form.append("file", file);
+      if (text) form.append("text", text);
+      if (kind) form.append("kind", kind);
+      return request<ChatMessage>(
+        `/api/chats/conversations/${conversationId}/media`,
+        { method: "POST", body: form },
+      );
     },
   },
 

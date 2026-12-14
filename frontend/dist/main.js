@@ -3,11 +3,13 @@ import { avatarEl } from "./components.js";
 import { h } from "./dom.js";
 import { sexLabel } from "./format.js";
 import { icons } from "./icons.js";
+import { connectRealtime, disconnectRealtime, onChatEvent, } from "./realtime.js";
 import { loadFontScale } from "./settings.js";
 import { renderAdmin } from "./views/admin.js";
 import { renderAuth } from "./views/auth.js";
 import { renderBody } from "./views/body.js";
 import { renderCharts } from "./views/charts.js";
+import { renderChats } from "./views/chats.js";
 import { renderFriends } from "./views/friends.js";
 import { renderImport } from "./views/import.js";
 import { renderOverview } from "./views/overview.js";
@@ -18,6 +20,7 @@ const ROUTES = [
     "body",
     "friends",
     "import",
+    "chats",
     "profile",
     "admin",
 ];
@@ -26,7 +29,7 @@ const NAV = [
     { route: "charts", label: "Графики", icon: icons.charts },
     { route: "body", label: "Тело", icon: icons.body },
     { route: "friends", label: "Друзья", icon: icons.friends },
-    { route: "import", label: "Импорт", icon: icons.import },
+    { route: "chats", label: "Чаты", icon: icons.chat },
 ];
 const state = {
     measurements: [],
@@ -68,6 +71,37 @@ async function reloadUser() {
 function updateUser(next) {
     user = next;
     renderUserMenu();
+}
+function setChatBadge(unread) {
+    const link = document.querySelector('.nav-link[data-route="chats"]');
+    if (link) {
+        let badge = link.querySelector(".nav-badge");
+        if (unread > 0) {
+            if (!badge) {
+                badge = h("span", { class: "nav-badge" });
+                link.append(badge);
+            }
+            badge.textContent = unread > 99 ? "99+" : String(unread);
+        }
+        else {
+            badge?.remove();
+        }
+    }
+    document.title =
+        unread > 0
+            ? `(${unread}) WatchYourBody`
+            : "WatchYourBody — трекер состава тела";
+}
+async function refreshChatBadge() {
+    if (!user)
+        return;
+    try {
+        const conversations = await api.chats.conversations();
+        setChatBadge(conversations.reduce((sum, conversation) => sum + conversation.unread, 0));
+    }
+    catch {
+        // A badge is best-effort; chat pages surface real errors.
+    }
 }
 function updateNav(route) {
     document.querySelectorAll(".nav-link").forEach((link) => {
@@ -125,6 +159,8 @@ async function handleAuthenticated(authUser) {
     user = authUser;
     pendingResetToken = null;
     document.body.classList.remove("auth-mode");
+    connectRealtime();
+    void refreshChatBadge();
     await reload();
     if (!window.location.hash) {
         window.history.replaceState(null, "", "#/overview");
@@ -141,6 +177,8 @@ async function logout() {
     user = null;
     pendingResetToken = null;
     state.measurements = [];
+    disconnectRealtime();
+    setChatBadge(0);
     try {
         providers = await api.providers();
     }
@@ -156,6 +194,7 @@ function render() {
         return;
     if (!user || pendingResetToken) {
         document.body.classList.add("auth-mode");
+        document.body.classList.remove("chat-page");
         updateNav(null);
         renderUserMenu();
         viewRoot.replaceChildren(renderAuth({
@@ -171,6 +210,7 @@ function render() {
     const currentUser = user;
     document.body.classList.remove("auth-mode");
     state.route = currentRoute();
+    document.body.classList.toggle("chat-page", state.route === "chats");
     updateNav(state.route);
     renderUserMenu();
     const ctx = {
@@ -197,6 +237,9 @@ function render() {
             break;
         case "friends":
             view = renderFriends(ctx);
+            break;
+        case "chats":
+            view = renderChats(ctx);
             break;
         case "import":
             view = renderImport(ctx);
@@ -294,6 +337,19 @@ async function boot() {
             month: "long",
         }).format(new Date());
     }
+    onChatEvent((event) => {
+        void refreshChatBadge();
+        if (user && state.route !== "chats") {
+            toast(`Новое сообщение от ${event.message.sender_name}`, "success");
+        }
+    });
+    window.addEventListener("wyb:chats-updated", () => {
+        void refreshChatBadge();
+    });
+    window.setInterval(() => {
+        if (user)
+            void refreshChatBadge();
+    }, 20000);
     await handleVerificationFragment();
     window.addEventListener("hashchange", render);
     try {
@@ -303,6 +359,8 @@ async function boot() {
         toast(error instanceof Error ? error.message : "Не удалось проверить сессию", "error");
     }
     if (user) {
+        connectRealtime();
+        void refreshChatBadge();
         if (!window.location.hash) {
             window.history.replaceState(null, "", "#/overview");
         }

@@ -95,6 +95,46 @@ export interface AdminUserDetails {
   recent_logins: LoginEvent[];
 }
 
+export interface ChatAttachment {
+  id: number;
+  kind: "image" | "video" | string;
+  mime: string;
+  width: number | null;
+  height: number | null;
+  size_bytes: number;
+  url: string;
+}
+
+export interface ChatMessage {
+  id: number;
+  conversation_id: number;
+  sender_id: number;
+  sender_name: string;
+  text: string | null;
+  attachment: ChatAttachment | null;
+  created_at: string;
+  mine: boolean;
+}
+
+export interface ChatMessagePage {
+  messages: ChatMessage[];
+  has_more: boolean;
+}
+
+export interface ChatPeer {
+  id: number;
+  display_name: string;
+  avatar_url: string | null;
+}
+
+export interface ChatConversation {
+  id: number;
+  peer: ChatPeer;
+  last_message: string | null;
+  last_message_at: string | null;
+  unread: number;
+}
+
 export interface ProfileUpdateResult {
   user: User;
   email_changed: boolean;
@@ -176,6 +216,7 @@ export type Route =
   | "body"
   | "friends"
   | "import"
+  | "chats"
   | "profile"
   | "admin";
 export type Theme = "light" | "dark";

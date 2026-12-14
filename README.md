@@ -15,6 +15,7 @@
 - **Админ-панель**: поиск пользователей, просмотр сессий и журнала входов, сброс пароля, завершение сессий, выдача прав администратора.
 - **Фоновая обработка PDF** через Celery + Redis; антивирусная проверка через ClamAV.
 - **Друзья**: заявки по почте или коду, просмотр прогресса друга. Другу видны только основные показатели — вес, мышцы, жир, висцеральный жир, ИМТ и оценка InBody, без сегментов и остальных деталей.
+- **Чаты с друзьями**: отдельная вкладка, список разговоров, новые чаты только с друзьями, эмодзи-пикер, отправка фото и видео с отображением прямо в переписке.
 - **Повторная загрузка** отчёта за ту же дату обновляет запись, а не создаёт дубликат.
 - **Экспорт CSV / JSON** для бэкапа или Excel.
 - **Тёмная/светлая тема**, запоминается в браузере.
@@ -49,8 +50,9 @@ python run.py dev     # сборка фронтенда, uvicorn и Celery-во�
 | --- | --- |
 | `python run.py build` | Собирает TypeScript-фронтенд |
 | `python run.py dev` | Запуск в режиме разработки с reload |
-| `python run.py start` | Запуск без reload |
+| `python run.py start` | Запуск без reload; использует готовый `frontend/dist` (с `--build` соберёт заново) |
 | `python run.py worker` | Только Celery-воркер |
+| `python run.py doctor` | Проверка Python, Node, dist, Redis, ClamAV и каталога базы |
 | `python run.py test` | Сборка фронтенда + pytest |
 | `python run.py check` | Тесты + `pip-audit`/`npm audit` |
 
@@ -205,6 +207,12 @@ curl -b cookies.txt -F "file=@inbody.pdf;type=application/pdf" \
 | `POST` | `/api/friends/requests/{id}/decline` | Отклонить заявку |
 | `DELETE` | `/api/friends/{id}` | Удалить друга |
 | `GET` | `/api/friends/{id}/progress` | Основные показатели друга |
+| `GET` | `/api/chats/conversations` | Список чатов |
+| `POST` | `/api/chats/conversations` | Открыть/создать чат с другом |
+| `GET` | `/api/chats/conversations/{id}/messages` | Сообщения чата |
+| `POST` | `/api/chats/conversations/{id}/messages` | Отправить текст |
+| `POST` | `/api/chats/conversations/{id}/media` | Отправить фото или видео |
+| `GET` | `/api/chats/media/{id}` | Получить вложение (только участнику чата) |
 | `GET` | `/api/admin/users` | Поиск пользователей (админ) |
 | `GET` | `/api/admin/users/{id}` | Детали, сессии и входы пользователя (админ) |
 | `POST` | `/api/admin/users/{id}/reset-password` | Отправить ссылку сброса пароля (админ) |
@@ -238,6 +246,8 @@ WatchYourBody/
 │   │   ├── auth.py         # хеши, сессии, cookie, подтверждение почты
 │   │   ├── auth_api.py     # /api/auth/*
 │   │   ├── celery_app.py   # Celery + Redis
+│   │   ├── chat_api.py     # /api/chats/*
+│   │   ├── chat_media.py   # проверка и хранение фото/видео
 │   │   ├── config.py       # настройки из .env
 │   │   ├── db.py           # SQLite: схема, миграции, запросы
 │   │   ├── friends_api.py  # /api/friends/*

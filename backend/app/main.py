@@ -14,6 +14,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .admin_api import router as admin_router
 from .api import router
 from .auth_api import router as auth_router
+from .chat_api import router as chat_router
+from .chat_realtime import start_realtime, stop_realtime
 from .config import (
     ADMIN_EMAIL,
     ALLOWED_HOSTS,
@@ -84,7 +86,9 @@ async def lifespan(_: FastAPI):
         logger.warning(
             "WYB_INVITE_CODE is empty: anyone who can reach the site may register."
         )
+    start_realtime()
     yield
+    await stop_realtime()
 
 
 docs_enabled = DEV_MODE or ENABLE_DOCS
@@ -108,6 +112,7 @@ app.include_router(auth_router, prefix="/api")
 app.include_router(friends_router, prefix="/api")
 app.include_router(profile_router, prefix="/api")
 app.include_router(admin_router, prefix="/api")
+app.include_router(chat_router, prefix="/api")
 
 if FRONTEND_DIR.is_dir() and (FRONTEND_DIR / "index.html").is_file():
     for subdirectory in ("dist", "assets"):

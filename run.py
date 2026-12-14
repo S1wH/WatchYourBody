@@ -48,10 +48,35 @@ def run(
     return subprocess.run(command, cwd=cwd, env=env, check=check)
 
 
-def build_frontend() -> None:
-    if not (FRONTEND / "node_modules").is_dir():
+def ensure_frontend_dependencies() -> None:
+    modules = FRONTEND / "node_modules"
+    if not modules.is_dir():
         run(npm_command("install"), cwd=FRONTEND)
-    run(npm_command("run", "build"), cwd=FRONTEND)
+        return
+    if IS_WINDOWS:
+        return
+    tsc = modules / ".bin" / "tsc"
+    if (tsc.exists() or tsc.is_symlink()) and not os.access(tsc, os.X_OK):
+        print(
+            "frontend/node_modules установлен под другую ОС "
+            "(tsc не исполняется). Переустанавливаю зависимости…"
+        )
+        shutil.rmtree(modules, ignore_errors=True)
+        lock = FRONTEND / "package-lock.json"
+        run(npm_command("ci") if lock.is_file() else npm_command("install"), cwd=FRONTEND)
+
+
+def build_frontend() -> None:
+    ensure_frontend_dependencies()
+    try:
+        run(npm_command("run", "build"), cwd=FRONTEND)
+    except subprocess.CalledProcessError as exc:
+        print(
+            "\nСборка фронтенда упала. Если проект копировали с Windows на Linux, "
+            "выполните:\n"
+            "  cd frontend && rm -rf node_modules && npm ci && npm run build"
+        )
+        raise SystemExit(exc.returncode) from exc
 
 
 def setup() -> None:
@@ -208,7 +233,98 @@ def _module_available(name: str) -> bool:
     return subprocess.run(
         [sys.executable, "-c", f"import {name}"],
         capture_output=True,
+        check=False,
     ).returncode == 0
+
+
+def run_doctor() -> int:
+    problems = 0
+
+    def line(status: str, label: str, detail: str = "") -> None:
+        nonlocal problems
+        if status == "FAIL":
+            problems += 1
+        suffix = f": {detail}" if detail else ""
+        print(f"[{status:4}] {label}{suffix}")
+
+    line(
+        "OK" if sys.version_info >= (3, 12) else "FAIL",
+        "Python",
+        sys.version.split()[0],
+    )
+
+    dist = FRONTEND / "dist" / "main.js"
+    line(
+        "OK" if dist.is_file() else "WARN",
+        "Собранный фронтенд",
+        str(dist)
+        if dist.is_file()
+        else "нет frontend/dist/main.js; выполните python run.py build",
+    )
+
+    node = shutil.which("node")
+    npm = shutil.which("npm")
+    line(
+        "OK" if node else "WARN",
+        "Node.js",
+        node or "не найден (нужен только для сборки фронтенда)",
+    )
+    if node:
+        version = subprocess.run(
+            [node, "--version"], capture_output=True, text=True, check=False
+        ).stdout.strip()
+        line("OK", "Node version", version)
+    line("OK" if npm else "WARN", "npm", npm or "не найден")
+
+    modules = FRONTEND / "node_modules"
+    if modules.is_dir() and not IS_WINDOWS:
+        tsc = modules / ".bin" / "tsc"
+        if (tsc.exists() or tsc.is_symlink()) and not os.access(tsc, os.X_OK):
+            line(
+                "WARN",
+                "node_modules",
+                "установлен под другую ОС; выполните: cd frontend && rm -rf node_modules && npm ci",
+            )
+        else:
+            line("OK", "node_modules")
+    elif not modules.is_dir():
+        line("WARN", "node_modules", "нет; нужен только для сборки фронтенда")
+
+    env_file = ROOT / ".env"
+    line("OK" if env_file.is_file() else "WARN", ".env", str(env_file))
+
+    version = redis_version()
+    if version is None:
+        line("WARN", "Redis", "недоступен; PDF будет обрабатываться синхронно")
+    elif version < (6, 0):
+        line(
+            "WARN",
+            "Redis",
+            f"{'.'.join(map(str, version))} слишком старый; нужен Redis 6+ (лучше 7)",
+        )
+    else:
+        line("OK", "Redis", ".".join(map(str, version)))
+
+    clamav = os.getenv("CLAMAV_HOST", "")
+    line(
+        "OK" if clamav else "WARN",
+        "ClamAV",
+        clamav or "не задан; антивирусная проверка PDF будет пропущена",
+    )
+
+    db_path = Path(os.getenv("WYB_DB_PATH", str(BACKEND / "data" / "watchyourbody.db")))
+    try:
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        writable = os.access(db_path.parent, os.W_OK)
+    except OSError:
+        writable = False
+    line(
+        "OK" if writable else "FAIL",
+        "Каталог базы",
+        str(db_path.parent) if writable else f"нет доступа на запись: {db_path.parent}",
+    )
+
+    return 1 if problems else 0
 
 
 def main() -> int:
@@ -222,16 +338,26 @@ def main() -> int:
     sub.add_parser("setup", help="install backend and frontend dependencies")
     sub.add_parser("build", help="build the TypeScript frontend")
 
-    for name, reload in (("dev", True), ("start", False)):
-        command = sub.add_parser(name, help=f"run the app ({'reload' if reload else 'no reload'})")
-        command.add_argument("--host", default="127.0.0.1")
-        command.add_argument("--port", type=int, default=8000)
-        command.add_argument("--no-build", action="store_true")
-        command.add_argument("--no-worker", action="store_true")
+    dev = sub.add_parser("dev", help="run the app with reload")
+    dev.add_argument("--host", default="127.0.0.1")
+    dev.add_argument("--port", type=int, default=8000)
+    dev.add_argument("--no-build", action="store_true")
+    dev.add_argument("--no-worker", action="store_true")
+
+    start = sub.add_parser("start", help="run the app without reload")
+    start.add_argument("--host", default="127.0.0.1")
+    start.add_argument("--port", type=int, default=8000)
+    start.add_argument(
+        "--build",
+        action="store_true",
+        help="build the frontend first (uses the committed dist otherwise)",
+    )
+    start.add_argument("--no-worker", action="store_true")
 
     worker = sub.add_parser("worker", help="run only the Celery worker")
     worker.add_argument("--pool", default=None)
 
+    sub.add_parser("doctor", help="check the local runtime and configuration")
     sub.add_parser("test", help="build frontend and run backend tests")
     sub.add_parser("check", help="tests + dependency audits")
 
@@ -244,15 +370,20 @@ def main() -> int:
         build_frontend()
         return 0
     if args.command in {"dev", "start"}:
+        should_build = (
+            not args.no_build if args.command == "dev" else args.build
+        )
         return run_stack(
             host=args.host,
             port=args.port,
             reload=args.command == "dev",
-            build=not args.no_build,
+            build=should_build,
             worker=not args.no_worker,
         )
     if args.command == "worker":
         return run_worker(args.pool)
+    if args.command == "doctor":
+        return run_doctor()
     if args.command == "test":
         return run_tests()
     if args.command == "check":

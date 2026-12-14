@@ -164,6 +164,54 @@ class FriendProgressOut(BaseModel):
     series: list[FriendMainMetrics] = Field(default_factory=list)
 
 
+class ChatAttachmentOut(BaseModel):
+    id: int
+    kind: str
+    mime: str
+    width: int | None = None
+    height: int | None = None
+    size_bytes: int
+    url: str
+
+
+class ChatMessageOut(BaseModel):
+    id: int
+    conversation_id: int
+    sender_id: int
+    sender_name: str
+    text: str | None = None
+    attachment: ChatAttachmentOut | None = None
+    created_at: str
+    mine: bool
+
+
+class ChatMessagePage(BaseModel):
+    messages: list[ChatMessageOut]
+    has_more: bool
+
+
+class ChatPeerOut(BaseModel):
+    id: int
+    display_name: str
+    avatar_url: str | None = None
+
+
+class ChatConversationOut(BaseModel):
+    id: int
+    peer: ChatPeerOut
+    last_message: str | None = None
+    last_message_at: str | None = None
+    unread: int = 0
+
+
+class ChatMessageIn(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class CreateConversationIn(BaseModel):
+    friend_id: int
+
+
 class AdminSessionOut(BaseModel):
     created_at: str
     expires_at: int

@@ -196,6 +196,33 @@ export const api = {
             return request(`/api/admin/logins${suffix}`);
         },
     },
+    chats: {
+        conversations() {
+            return request("/api/chats/conversations");
+        },
+        create(friendId) {
+            return request("/api/chats/conversations", jsonInit({ friend_id: friendId }));
+        },
+        messages(conversationId, beforeId) {
+            const query = beforeId ? `?before_id=${beforeId}` : "";
+            return request(`/api/chats/conversations/${conversationId}/messages${query}`);
+        },
+        send(conversationId, text) {
+            return request(`/api/chats/conversations/${conversationId}/messages`, jsonInit({ text }));
+        },
+        markRead(conversationId) {
+            return request(`/api/chats/conversations/${conversationId}/read`, { method: "POST" });
+        },
+        sendMedia(conversationId, file, text = "", kind = "") {
+            const form = new FormData();
+            form.append("file", file);
+            if (text)
+                form.append("text", text);
+            if (kind)
+                form.append("kind", kind);
+            return request(`/api/chats/conversations/${conversationId}/media`, { method: "POST", body: form });
+        },
+    },
     friends: {
         list() {
             return request("/api/friends");

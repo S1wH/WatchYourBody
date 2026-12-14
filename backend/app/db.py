@@ -73,6 +73,49 @@ CREATE TABLE IF NOT EXISTS pdf_jobs (
 );
 CREATE INDEX IF NOT EXISTS idx_pdf_jobs_user ON pdf_jobs (user_id, created_at DESC);
 
+CREATE TABLE IF NOT EXISTS conversations (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_low   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_high  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_conversations_pair
+    ON conversations (user_low, user_high);
+
+CREATE TABLE IF NOT EXISTS conversation_reads (
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    last_read_at    TEXT NOT NULL,
+    PRIMARY KEY (conversation_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    sender_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    text            TEXT,
+    created_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_conversation
+    ON chat_messages (conversation_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS chat_attachments (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id    INTEGER NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+    uploader_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind          TEXT NOT NULL,
+    mime          TEXT NOT NULL,
+    original_name TEXT,
+    size_bytes    INTEGER NOT NULL,
+    width         INTEGER,
+    height        INTEGER,
+    stored_name   TEXT NOT NULL,
+    created_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_attachments_message
+    ON chat_attachments (message_id);
+
 CREATE TABLE IF NOT EXISTS friendships (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     requester_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -884,3 +927,235 @@ def get_pdf_job(job_id: str) -> dict[str, Any] | None:
     with connect() as conn:
         row = conn.execute("SELECT * FROM pdf_jobs WHERE id = ?", (job_id,)).fetchone()
     return _row_to_job(row) if row else None
+
+
+# ---------------------------------------------------------------------------
+# Chats
+# ---------------------------------------------------------------------------
+
+_MESSAGE_SELECT = """
+SELECT m.id, m.conversation_id, m.sender_id, m.text, m.created_at,
+       u.display_name AS sender_name,
+       a.id AS attachment_id, a.kind AS attachment_kind, a.mime AS attachment_mime,
+       a.width AS attachment_width, a.height AS attachment_height,
+       a.size_bytes AS attachment_size
+  FROM chat_messages m
+  JOIN users u ON u.id = m.sender_id
+  LEFT JOIN chat_attachments a ON a.message_id = m.id
+"""
+
+
+def get_or_create_conversation(user_a: int, user_b: int) -> dict[str, Any]:
+    low, high = sorted((user_a, user_b))
+    now = _now()
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM conversations WHERE user_low = ? AND user_high = ?",
+            (low, high),
+        ).fetchone()
+        if row is None:
+            cursor = conn.execute(
+                """
+                INSERT INTO conversations (user_low, user_high, created_at, updated_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (low, high, now, now),
+            )
+            row = conn.execute(
+                "SELECT * FROM conversations WHERE id = ?", (cursor.lastrowid,)
+            ).fetchone()
+    assert row is not None
+    return dict(row)
+
+
+def get_conversation(conversation_id: int) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM conversations WHERE id = ?", (conversation_id,)
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def conversation_for_user(
+    conversation_id: int, user_id: int
+) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute(
+            """
+            SELECT * FROM conversations
+             WHERE id = ? AND (user_low = ? OR user_high = ?)
+            """,
+            (conversation_id, user_id, user_id),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def list_conversations_for_user(user_id: int) -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT c.*, u.id AS peer_id, u.display_name AS peer_name,
+                   u.avatar_url AS peer_avatar
+              FROM conversations c
+              JOIN users u
+                ON u.id = CASE WHEN c.user_low = ? THEN c.user_high ELSE c.user_low END
+             WHERE c.user_low = ? OR c.user_high = ?
+             ORDER BY c.updated_at DESC, c.id DESC
+            """,
+            (user_id, user_id, user_id),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def last_chat_message(conversation_id: int) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute(
+            _MESSAGE_SELECT
+            + " WHERE m.conversation_id = ? ORDER BY m.id DESC LIMIT 1",
+            (conversation_id,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def unread_count(conversation_id: int, user_id: int) -> int:
+    with connect() as conn:
+        row = conn.execute(
+            """
+            SELECT COUNT(*) AS n
+              FROM chat_messages m
+             WHERE m.conversation_id = ?
+               AND m.sender_id <> ?
+               AND m.created_at > COALESCE(
+                   (SELECT last_read_at FROM conversation_reads r
+                     WHERE r.conversation_id = ? AND r.user_id = ?),
+                   ''
+               )
+            """,
+            (conversation_id, user_id, conversation_id, user_id),
+        ).fetchone()
+    return int(row["n"]) if row else 0
+
+
+def mark_conversation_read(conversation_id: int, user_id: int) -> None:
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO conversation_reads (conversation_id, user_id, last_read_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(conversation_id, user_id)
+            DO UPDATE SET last_read_at = excluded.last_read_at
+            """,
+            (conversation_id, user_id, _now()),
+        )
+
+
+def create_chat_message(
+    conversation_id: int, sender_id: int, text: str | None
+) -> dict[str, Any]:
+    now = _now()
+    with connect() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO chat_messages (conversation_id, sender_id, text, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (conversation_id, sender_id, text, now),
+        )
+        conn.execute(
+            "UPDATE conversations SET updated_at = ? WHERE id = ?",
+            (now, conversation_id),
+        )
+        row = conn.execute(
+            _MESSAGE_SELECT + " WHERE m.id = ?", (cursor.lastrowid,)
+        ).fetchone()
+    assert row is not None
+    return dict(row)
+
+
+def list_chat_messages(
+    conversation_id: int, before_id: int | None = None, limit: int = 30
+) -> tuple[list[dict[str, Any]], bool]:
+    with connect() as conn:
+        if before_id is None:
+            rows = conn.execute(
+                _MESSAGE_SELECT
+                + " WHERE m.conversation_id = ? ORDER BY m.id DESC LIMIT ?",
+                (conversation_id, limit + 1),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                _MESSAGE_SELECT
+                + " WHERE m.conversation_id = ? AND m.id < ? ORDER BY m.id DESC LIMIT ?",
+                (conversation_id, before_id, limit + 1),
+            ).fetchall()
+    has_more = len(rows) > limit
+    selected = list(rows[:limit])
+    selected.reverse()
+    return [dict(row) for row in selected], has_more
+
+
+def add_chat_attachment(
+    *,
+    message_id: int,
+    uploader_id: int,
+    kind: str,
+    mime: str,
+    original_name: str | None,
+    size_bytes: int,
+    width: int | None,
+    height: int | None,
+    stored_name: str,
+) -> dict[str, Any]:
+    with connect() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO chat_attachments
+                (message_id, uploader_id, kind, mime, original_name, size_bytes,
+                 width, height, stored_name, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                message_id,
+                uploader_id,
+                kind,
+                mime,
+                original_name,
+                size_bytes,
+                width,
+                height,
+                stored_name,
+                _now(),
+            ),
+        )
+        row = conn.execute(
+            "SELECT * FROM chat_attachments WHERE id = ?", (cursor.lastrowid,)
+        ).fetchone()
+    assert row is not None
+    return dict(row)
+
+
+def get_chat_attachment(attachment_id: int) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute(
+            """
+            SELECT a.*, m.conversation_id, m.sender_id
+              FROM chat_attachments a
+              JOIN chat_messages m ON m.id = a.message_id
+             WHERE a.id = ?
+            """,
+            (attachment_id,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def get_chat_message(message_id: int) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute(
+            _MESSAGE_SELECT + " WHERE m.id = ?", (message_id,)
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def delete_chat_message(message_id: int) -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM chat_messages WHERE id = ?", (message_id,))

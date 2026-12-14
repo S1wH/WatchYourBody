@@ -64,6 +64,13 @@ UPLOAD_DIR = _resolve_path(
     PROJECT_ROOT / "backend" / "data" / "uploads",
 )
 
+# Chat photos/videos are kept outside the static frontend.
+CHAT_MEDIA_MAX_BYTES = int(os.getenv("WYB_CHAT_MEDIA_MB", "50")) * 1024 * 1024
+CHAT_MEDIA_DIR = _resolve_path(
+    os.getenv("WYB_CHAT_MEDIA_DIR"),
+    UPLOAD_DIR.parent / "chat_media",
+)
+
 # ClamAV antivirus (clamd daemon).
 CLAMAV_HOST = os.getenv("CLAMAV_HOST", "")
 CLAMAV_PORT = int(os.getenv("CLAMAV_PORT", "3310"))
