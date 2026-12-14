@@ -1,7 +1,7 @@
-import { ApiError, api } from "../api.js";
-import { h } from "../dom.js";
-import { icons } from "../icons.js";
-import type { AuthProviders, RegisterResult, User } from "../types.js";
+import { ApiError, api } from "../core/api.js";
+import { h } from "../core/dom.js";
+import { icons } from "../ui/icons.js";
+import type { AuthProviders, RegisterResult, User } from "../core/types.js";
 
 interface AuthOptions {
   providers: AuthProviders;
@@ -145,6 +145,13 @@ export function renderAuth(options: AuthOptions): HTMLElement {
               nameInput.value.trim(),
               inviteInput.value.trim(),
             );
+            if (result.auto_login) {
+              const user = await api.me();
+              if (user) {
+                await options.onAuthenticated(user);
+                return;
+              }
+            }
             showVerification(emailInput.value.trim(), result);
           }
         } catch (error) {

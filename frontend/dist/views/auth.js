@@ -1,6 +1,6 @@
-import { ApiError, api } from "../api.js";
-import { h } from "../dom.js";
-import { icons } from "../icons.js";
+import { ApiError, api } from "../core/api.js";
+import { h } from "../core/dom.js";
+import { icons } from "../ui/icons.js";
 const AUTH_ERRORS = {
     verification_failed: "Ссылка подтверждения недействительна или истекла.",
 };
@@ -71,6 +71,13 @@ export function renderAuth(options) {
                 }
                 else {
                     const result = await api.register(emailInput.value.trim(), passwordInput.value, nameInput.value.trim(), inviteInput.value.trim());
+                    if (result.auto_login) {
+                        const user = await api.me();
+                        if (user) {
+                            await options.onAuthenticated(user);
+                            return;
+                        }
+                    }
                     showVerification(emailInput.value.trim(), result);
                 }
             }

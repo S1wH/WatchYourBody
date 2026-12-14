@@ -1,16 +1,16 @@
-import { api } from "../api.js";
-import { renderLineChart, type ChartPoint } from "../chart.js";
-import { avatarEl as avatar, confirmAction, viewHead } from "../components.js";
-import { copyText, h } from "../dom.js";
-import { formatDate, formatDateShort, formatMetric } from "../format.js";
-import { icons } from "../icons.js";
+import { api } from "../core/api.js";
+import { renderLineChart, type ChartPoint } from "../ui/chart.js";
+import { avatarEl as avatar, confirmAction, viewHead } from "../ui/components.js";
+import { copyText, h } from "../core/dom.js";
+import { formatDate, formatDateShort, formatMetric } from "../core/format.js";
+import { icons } from "../ui/icons.js";
 import type {
   AppContext,
   Friend,
   FriendMainMetrics,
   FriendProgress,
   FriendRequests,
-} from "../types.js";
+} from "../core/types.js";
 
 type FriendMetric = "weight_kg" | "muscle_mass_kg" | "body_fat_pct";
 

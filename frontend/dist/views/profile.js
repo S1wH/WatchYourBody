@@ -1,8 +1,8 @@
-import { api } from "../api.js";
-import { avatarEl, viewHead } from "../components.js";
-import { h } from "../dom.js";
-import { sexLabel } from "../format.js";
-import { FONT_SCALES, applyFontScale, currentFontScale, } from "../settings.js";
+import { api } from "../core/api.js";
+import { avatarEl, viewHead } from "../ui/components.js";
+import { h } from "../core/dom.js";
+import { sexLabel } from "../core/format.js";
+import { FONT_SCALES, applyFontScale, currentFontScale, } from "../core/settings.js";
 const SEX_OPTIONS = [
     { value: "male", label: "Мужской", symbol: "♂" },
     { value: "female", label: "Женский", symbol: "♀" },

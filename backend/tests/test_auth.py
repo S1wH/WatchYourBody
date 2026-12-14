@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app import auth
+from app.core import auth
 
 
 def test_password_hash_roundtrip() -> None:

@@ -1,9 +1,9 @@
-import { api } from "../api.js";
-import { confirmDocument, viewHead } from "../components.js";
-import { h } from "../dom.js";
-import { formatDate, formatMetric } from "../format.js";
-import { icons } from "../icons.js";
-import type { AppContext, Measurement, PdfJob } from "../types.js";
+import { api } from "../core/api.js";
+import { confirmDocument, viewHead } from "../ui/components.js";
+import { h } from "../core/dom.js";
+import { formatDate, formatMetric } from "../core/format.js";
+import { icons } from "../ui/icons.js";
+import type { AppContext, Measurement, PdfJob } from "../core/types.js";
 
 const MAX_MB = 15;
 
@@ -258,7 +258,7 @@ export function renderImport(ctx: AppContext): HTMLElement {
       h(
         "p",
         { class: "muted" },
-        "PDF обрабатывается на вашем сервере, данные хранятся в SQLite и никуда не отправляются.",
+        
       ),
     ),
   );

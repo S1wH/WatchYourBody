@@ -1,8 +1,8 @@
-import { emptyState, viewHead } from "../components.js";
-import { h } from "../dom.js";
-import { clamp, formatMetric, formatNumber, share } from "../format.js";
-import { icons } from "../icons.js";
-import type { AppContext, BodyMode, SegmentValue, Segments, Sex } from "../types.js";
+import { emptyState, viewHead } from "../ui/components.js";
+import { h } from "../core/dom.js";
+import { clamp, formatMetric, formatNumber, share } from "../core/format.js";
+import { icons } from "../ui/icons.js";
+import type { AppContext, BodyMode, SegmentValue, Segments, Sex } from "../core/types.js";
 
 const REGION_LABELS: Record<string, string> = {
   left_arm: "Левая рука",

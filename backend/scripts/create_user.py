@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from _guard import GuardError, check_permissions, require_confirmation  # noqa: E402
 from app import db  # noqa: E402
-from app.auth import hash_password, normalize_email, valid_email  # noqa: E402
+from app.core.auth import hash_password, normalize_email, valid_email  # noqa: E402
 
 
 def main() -> int:

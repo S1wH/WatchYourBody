@@ -1,9 +1,9 @@
-import { renderLineChart, sparklineMarkup } from "../chart.js";
-import { deltaChip, emptyState, viewHead } from "../components.js";
-import { h } from "../dom.js";
-import { formatMetric } from "../format.js";
-import { icons } from "../icons.js";
-import { METRICS, metricByKey, metricValue } from "../metrics.js";
+import { renderLineChart, sparklineMarkup } from "../ui/chart.js";
+import { deltaChip, emptyState, viewHead } from "../ui/components.js";
+import { h } from "../core/dom.js";
+import { formatMetric } from "../core/format.js";
+import { icons } from "../ui/icons.js";
+import { METRICS, metricByKey, metricValue } from "../ui/metrics.js";
 let selectedMetric = "weight_kg";
 let activeRange = "all";
 const RANGES = [

@@ -1,9 +1,9 @@
-import { api } from "../api.js";
-import { renderLineChart } from "../chart.js";
-import { avatarEl as avatar, confirmAction, viewHead } from "../components.js";
-import { copyText, h } from "../dom.js";
-import { formatDate, formatDateShort, formatMetric } from "../format.js";
-import { icons } from "../icons.js";
+import { api } from "../core/api.js";
+import { renderLineChart } from "../ui/chart.js";
+import { avatarEl as avatar, confirmAction, viewHead } from "../ui/components.js";
+import { copyText, h } from "../core/dom.js";
+import { formatDate, formatDateShort, formatMetric } from "../core/format.js";
+import { icons } from "../ui/icons.js";
 const FRIEND_METRICS = [
     { key: "weight_kg", label: "Вес", unit: "кг" },
     { key: "muscle_mass_kg", label: "Мышцы", unit: "кг" },

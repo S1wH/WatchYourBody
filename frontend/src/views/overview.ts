@@ -1,6 +1,6 @@
-import { api } from "../api.js";
-import { confirmAction, deltaChip, emptyState, scoreRing, viewHead } from "../components.js";
-import { h } from "../dom.js";
+import { api } from "../core/api.js";
+import { confirmAction, deltaChip, emptyState, scoreRing, viewHead } from "../ui/components.js";
+import { h } from "../core/dom.js";
 import {
   formatDate,
   formatDateShort,
@@ -8,9 +8,9 @@ import {
   formatNumber,
   formatYear,
   share,
-} from "../format.js";
-import { icons } from "../icons.js";
-import type { AppContext, Measurement } from "../types.js";
+} from "../core/format.js";
+import { icons } from "../ui/icons.js";
+import type { AppContext, Measurement } from "../core/types.js";
 
 export function renderOverview(ctx: AppContext): HTMLElement {
   const latest = ctx.measurements[0];

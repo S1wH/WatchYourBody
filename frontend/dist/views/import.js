@@ -1,8 +1,8 @@
-import { api } from "../api.js";
-import { confirmDocument, viewHead } from "../components.js";
-import { h } from "../dom.js";
-import { formatDate, formatMetric } from "../format.js";
-import { icons } from "../icons.js";
+import { api } from "../core/api.js";
+import { confirmDocument, viewHead } from "../ui/components.js";
+import { h } from "../core/dom.js";
+import { formatDate, formatMetric } from "../core/format.js";
+import { icons } from "../ui/icons.js";
 const MAX_MB = 15;
 const TERMINAL_JOB_STATUSES = new Set(["done", "error", "confirmation"]);
 async function waitForJob(initial) {

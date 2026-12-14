@@ -1,9 +1,9 @@
-import { api } from "../api.js";
-import { avatarEl, viewHead } from "../components.js";
-import { h } from "../dom.js";
-import { EMOJI_GROUPS } from "../emoji.js";
-import { icons } from "../icons.js";
-import { onChatEvent } from "../realtime.js";
+import { api } from "../core/api.js";
+import { avatarEl, viewHead } from "../ui/components.js";
+import { h } from "../core/dom.js";
+import { EMOJI_GROUPS } from "../ui/emoji.js";
+import { icons } from "../ui/icons.js";
+import { onChatEvent } from "../core/realtime.js";
 let selectedChatId = null;
 const timeFormatter = new Intl.DateTimeFormat("ru-RU", {
     hour: "2-digit",

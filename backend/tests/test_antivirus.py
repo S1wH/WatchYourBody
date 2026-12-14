@@ -3,7 +3,7 @@ from __future__ import annotations
 import struct
 
 import pytest
-from app import antivirus
+from app.services import antivirus
 
 
 class FakeSocket:

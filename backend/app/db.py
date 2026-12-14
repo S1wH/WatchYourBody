@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Iterator
 
-from .config import DB_PATH
+from .core.config import DB_PATH
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (

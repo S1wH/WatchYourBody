@@ -1,7 +1,7 @@
-import { api } from "../api.js";
-import { avatarEl, confirmAction, viewHead } from "../components.js";
-import { h } from "../dom.js";
-import { sexLabel } from "../format.js";
+import { api } from "../core/api.js";
+import { avatarEl, confirmAction, viewHead } from "../ui/components.js";
+import { h } from "../core/dom.js";
+import { sexLabel } from "../core/format.js";
 let selectedUserId = null;
 function formatDateTime(value) {
     if (value === null)

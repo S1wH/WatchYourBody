@@ -5,8 +5,8 @@ import os
 
 import pytest
 from app import db
-from app.celery_app import celery
 from app.main import app
+from app.worker.celery_app import celery
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -15,19 +15,19 @@ from PIL import Image
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "test.db")
     # Return verification links in API responses instead of sending e-mail.
-    monkeypatch.setattr("app.auth_api.DEV_MODE", True)
+    monkeypatch.setattr("app.api.auth.DEV_MODE", True)
     # Never touch a real SMTP server from tests, even if .env is configured.
     monkeypatch.setattr(
-        "app.auth_api.send_verification_email",
+        "app.api.auth.send_verification_email",
         lambda *args, **kwargs: False,
     )
     monkeypatch.setattr(
-        "app.profile_api.send_verification_email",
+        "app.api.profile.send_verification_email",
         lambda *args, **kwargs: False,
     )
-    monkeypatch.setattr("app.profile_api.DEV_MODE", True)
-    monkeypatch.setattr("app.pdf_jobs.UPLOAD_DIR", tmp_path / "uploads")
-    monkeypatch.setattr("app.chat_media.CHAT_MEDIA_DIR", tmp_path / "chat_media")
+    monkeypatch.setattr("app.api.profile.DEV_MODE", True)
+    monkeypatch.setattr("app.services.pdf_jobs.UPLOAD_DIR", tmp_path / "uploads")
+    monkeypatch.setattr("app.services.chat_media.CHAT_MEDIA_DIR", tmp_path / "chat_media")
     # No Redis listener in tests: local WebSocket fan-out is enough.
     monkeypatch.setattr("app.main.start_realtime", lambda: None)
     # Run Celery tasks in-process instead of needing a Redis worker.
@@ -65,12 +65,10 @@ def register_and_login(
     email: str = "me@example.com",
     name: str = "Me",
 ) -> dict:
-    result = register(client, email=email, name=name)
-    assert result["verification_url"], result
-    verify(client, result["verification_url"])
-    response = client.post(
-        "/api/auth/login", json={"email": email, "password": "password123"}
-    )
+    register(client, email=email, name=name)
+    # DEV_MODE signs the new account in immediately, so the session cookie
+    # from /api/auth/register is already set on the client.
+    response = client.get("/api/auth/me")
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -93,9 +91,10 @@ def sample_values(measured_at: str = "2026-12-08") -> dict:
 
 
 def test_health(client: TestClient) -> None:
-    response = client.get("/api/health")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    for path in ("/api/health", "/health"):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.json() == {"status": "ok"}
 
 
 def test_only_frontend_files_are_served(client: TestClient) -> None:
@@ -111,23 +110,14 @@ def test_only_frontend_files_are_served(client: TestClient) -> None:
 def test_auth_flow(client: TestClient) -> None:
     result = register(client)
     assert result["detail"]
-    assert client.get("/api/auth/me").status_code == 401
+    assert result["auto_login"] is True
+    assert result["email_sent"] is False
+    assert result["verification_url"] is None
 
-    blocked = client.post(
-        "/api/auth/login",
-        json={"email": "me@example.com", "password": "password123"},
-    )
-    assert blocked.status_code == 403
-    assert "подтвердите" in blocked.json()["detail"].lower()
-
-    verify(client, result["verification_url"])
-    login = client.post(
-        "/api/auth/login",
-        json={"email": "me@example.com", "password": "password123"},
-    )
-    assert login.status_code == 200
-    assert login.json()["email"] == "me@example.com"
-    assert client.get("/api/auth/me").status_code == 200
+    # DEV_MODE: the account is verified and signed in right after register.
+    me = client.get("/api/auth/me")
+    assert me.status_code == 200
+    assert me.json()["email"] == "me@example.com"
 
     duplicate = client.post(
         "/api/auth/register",
@@ -144,15 +134,73 @@ def test_auth_flow(client: TestClient) -> None:
         ).status_code
         == 401
     )
+    login = client.post(
+        "/api/auth/login",
+        json={"email": "me@example.com", "password": "password123"},
+    )
+    assert login.status_code == 200
+    assert login.json()["email"] == "me@example.com"
+
+
+def test_email_verification_flow(client: TestClient, monkeypatch) -> None:
+    # Outside DEV_MODE registration must still verify the address by e-mail.
+    monkeypatch.setattr("app.api.auth.DEV_MODE", False)
+    monkeypatch.setattr("app.api.auth.SMTP_HOST", "smtp.example.com")
+    sent_urls: list[str] = []
+
+    def fake_send(_to: str, _name: str, url: str) -> bool:
+        sent_urls.append(url)
+        return True
+
+    monkeypatch.setattr("app.api.auth.send_verification_email", fake_send)
+
+    result = register(client)
+    assert result["auto_login"] is False
+    assert result["verification_url"] is None
+    assert client.get("/api/auth/me").status_code == 401
+
+    blocked = client.post(
+        "/api/auth/login",
+        json={"email": "me@example.com", "password": "password123"},
+    )
+    assert blocked.status_code == 403
+    assert "подтвердите" in blocked.json()["detail"].lower()
+
+    cooldown = client.post(
+        "/api/auth/resend-verification", json={"email": "me@example.com"}
+    )
+    assert cooldown.status_code == 429
+
+    verify(client, sent_urls[-1])
+    login = client.post(
+        "/api/auth/login",
+        json={"email": "me@example.com", "password": "password123"},
+    )
+    assert login.status_code == 200
+
+
+def test_dev_mode_never_touches_smtp(monkeypatch) -> None:
+    from app.services import mailer
+
+    monkeypatch.setattr(mailer, "DEV_MODE", True)
+    monkeypatch.setattr(mailer, "SMTP_HOST", "smtp.example.com")
+
+    def explode(*_args, **_kwargs):
+        raise AssertionError("SMTP must not be used in DEV_MODE")
+
+    monkeypatch.setattr(mailer.smtplib, "SMTP", explode)
+    monkeypatch.setattr(mailer.smtplib, "SMTP_SSL", explode)
+    assert mailer.send_email("dev@example.com", "subject", "text") is False
 
 
 def test_resend_verification(client: TestClient) -> None:
-    result = register(client, email="resend@example.com")
-    assert result["verification_url"]
+    register(client, email="resend@example.com")
+    # DEV_MODE accounts are verified immediately, so resend stays generic.
     resent = client.post(
         "/api/auth/resend-verification", json={"email": "resend@example.com"}
     )
-    assert resent.status_code == 429  # one minute cooldown
+    assert resent.status_code == 200
+    assert resent.json()["email_sent"] is False
     assert (
         client.post(
             "/api/auth/resend-verification", json={"email": "unknown@example.com"}
@@ -170,8 +218,8 @@ def test_providers_shape(client: TestClient) -> None:
 
 
 def test_register_requires_mail_configuration(client: TestClient, monkeypatch) -> None:
-    monkeypatch.setattr("app.auth_api.DEV_MODE", False)
-    monkeypatch.setattr("app.auth_api.SMTP_HOST", "")
+    monkeypatch.setattr("app.api.auth.DEV_MODE", False)
+    monkeypatch.setattr("app.api.auth.SMTP_HOST", "")
     response = client.post(
         "/api/auth/register",
         json={"email": "nobody@example.com", "password": "password123"},
@@ -182,10 +230,10 @@ def test_register_requires_mail_configuration(client: TestClient, monkeypatch) -
 def test_registration_rolls_back_when_mail_fails(
     client: TestClient, monkeypatch
 ) -> None:
-    monkeypatch.setattr("app.auth_api.DEV_MODE", False)
-    monkeypatch.setattr("app.auth_api.SMTP_HOST", "smtp.example.com")
+    monkeypatch.setattr("app.api.auth.DEV_MODE", False)
+    monkeypatch.setattr("app.api.auth.SMTP_HOST", "smtp.example.com")
     monkeypatch.setattr(
-        "app.auth_api.send_verification_email", lambda *args, **kwargs: False
+        "app.api.auth.send_verification_email", lambda *args, **kwargs: False
     )
     response = client.post(
         "/api/auth/register",
@@ -196,7 +244,7 @@ def test_registration_rolls_back_when_mail_fails(
 
 
 def test_invite_code(client: TestClient, monkeypatch) -> None:
-    monkeypatch.setattr("app.auth_api.INVITE_CODE", "let-me-in")
+    monkeypatch.setattr("app.api.auth.INVITE_CODE", "let-me-in")
     payload = {"email": "guest@example.com", "password": "password123"}
     assert client.post("/api/auth/register", json=payload).status_code == 403
     payload["invite_code"] = "let-me-in"
@@ -449,7 +497,7 @@ def test_chat_websocket_delivers_message(client: TestClient) -> None:
 def test_password_reset_flow(client: TestClient, monkeypatch) -> None:
     register_and_login(client, "reset@example.com", "Reset")
     monkeypatch.setattr(
-        "app.auth_api.send_password_reset_email", lambda *args, **kwargs: False
+        "app.api.auth.send_password_reset_email", lambda *args, **kwargs: False
     )
 
     response = client.post(
@@ -527,9 +575,9 @@ def test_admin_panel(client: TestClient, monkeypatch) -> None:
     assert target_client.get("/api/auth/me").status_code == 401
 
     monkeypatch.setattr(
-        "app.admin_api.send_password_reset_email", lambda *args, **kwargs: False
+        "app.api.admin.send_password_reset_email", lambda *args, **kwargs: False
     )
-    monkeypatch.setattr("app.admin_api.DEV_MODE", True)
+    monkeypatch.setattr("app.api.admin.DEV_MODE", True)
     reset = client.post(f"/api/admin/users/{target['id']}/reset-password")
     assert reset.status_code == 200
     assert reset.json()["verification_url"]
@@ -553,14 +601,14 @@ def test_admin_panel(client: TestClient, monkeypatch) -> None:
 
 
 def test_antivirus_blocks_infected_pdf(client: TestClient, monkeypatch) -> None:
-    from app.antivirus import VirusFound
+    from app.services.antivirus import VirusFound
 
     register_and_login(client)
 
     def infected(_payload: bytes) -> None:
         raise VirusFound("Eicar-Test-Signature")
 
-    monkeypatch.setattr("app.pdf_jobs.scan_bytes", infected)
+    monkeypatch.setattr("app.services.pdf_jobs.scan_bytes", infected)
     response = client.post(
         "/api/measurements/upload",
         files={"file": ("infected.pdf", b"%PDF-1.4\n%%EOF", "application/pdf")},
@@ -574,14 +622,14 @@ def test_antivirus_blocks_infected_pdf(client: TestClient, monkeypatch) -> None:
 
 
 def test_antivirus_unavailable_fails_the_job(client: TestClient, monkeypatch) -> None:
-    from app.antivirus import AntivirusError
+    from app.services.antivirus import AntivirusError
 
     register_and_login(client)
 
     def unavailable(_payload: bytes) -> None:
         raise AntivirusError("down")
 
-    monkeypatch.setattr("app.pdf_jobs.scan_bytes", unavailable)
+    monkeypatch.setattr("app.services.pdf_jobs.scan_bytes", unavailable)
     response = client.post(
         "/api/measurements/upload",
         files={"file": ("scan.pdf", b"%PDF-1.4\n%%EOF", "application/pdf")},
@@ -592,7 +640,7 @@ def test_antivirus_unavailable_fails_the_job(client: TestClient, monkeypatch) ->
 
 def test_queue_unavailable(client: TestClient, monkeypatch) -> None:
     register_and_login(client)
-    from app.tasks import process_pdf
+    from app.worker.tasks import process_pdf
 
     def broken_delay(*args, **kwargs):
         raise RuntimeError("redis is down")
@@ -716,9 +764,8 @@ def test_login_rate_limit(client: TestClient) -> None:
 def test_secure_cookie_when_public_url_is_https(
     client: TestClient, monkeypatch
 ) -> None:
-    result = register(client, email="cookie@example.com")
-    verify(client, result["verification_url"])
-    monkeypatch.setattr("app.auth.PUBLIC_URL", "https://example.com")
+    register(client, email="cookie@example.com")
+    monkeypatch.setattr("app.core.auth.PUBLIC_URL", "https://example.com")
     response = client.post(
         "/api/auth/login",
         json={"email": "cookie@example.com", "password": "password123"},

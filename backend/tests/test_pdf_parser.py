@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 
 import pytest
-from app.pdf_parser import (
+from app.services.pdf_parser import (
     _clean_measurement,
     _extract_layout,
     _extract_segments,

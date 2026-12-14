@@ -11,12 +11,13 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .admin_api import router as admin_router
-from .api import router
-from .auth_api import router as auth_router
-from .chat_api import router as chat_router
-from .chat_realtime import start_realtime, stop_realtime
-from .config import (
+from .api.admin import router as admin_router
+from .api.auth import router as auth_router
+from .api.chat import router as chat_router
+from .api.friends import router as friends_router
+from .api.measurements import health, router
+from .api.profile import router as profile_router
+from .core.config import (
     ADMIN_EMAIL,
     ALLOWED_HOSTS,
     DEV_MODE,
@@ -27,14 +28,13 @@ from .config import (
     SMTP_HOST,
     SMTP_PORT,
 )
-from .db import get_user_by_email, init_db, set_admin
-from .friends_api import router as friends_router
-from .middleware import (
+from .core.middleware import (
     BodySizeLimitMiddleware,
     OriginGuardMiddleware,
     SecurityHeadersMiddleware,
 )
-from .profile_api import router as profile_router
+from .db import get_user_by_email, init_db, set_admin
+from .services.chat_realtime import start_realtime, stop_realtime
 
 logging.getLogger("pdfminer").setLevel(logging.ERROR)
 logger = logging.getLogger(__name__)
@@ -79,8 +79,8 @@ async def lifespan(_: FastAPI):
         )
     if DEV_MODE:
         logger.warning(
-            "WYB_DEV_MODE is enabled: verification links are returned in API "
-            "responses. Do not use this in production."
+            "WYB_DEV_MODE is enabled: e-mails are disabled and registration "
+            "signs in automatically. Do not use this in production."
         )
     if not DEV_MODE and not INVITE_CODE:
         logger.warning(
@@ -113,6 +113,10 @@ app.include_router(friends_router, prefix="/api")
 app.include_router(profile_router, prefix="/api")
 app.include_router(admin_router, prefix="/api")
 app.include_router(chat_router, prefix="/api")
+
+# Alias for uptime monitors and load balancers that probe the conventional
+# root-level /health path. Same check as /api/health.
+app.add_api_route("/health", health, methods=["GET"], include_in_schema=False)
 
 if FRONTEND_DIR.is_dir() and (FRONTEND_DIR / "index.html").is_file():
     for subdirectory in ("dist", "assets"):

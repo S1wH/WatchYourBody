@@ -1,10 +1,10 @@
-import { renderLineChart, sparklineMarkup, type ChartPoint } from "../chart.js";
-import { deltaChip, emptyState, viewHead } from "../components.js";
-import { h } from "../dom.js";
-import { formatMetric } from "../format.js";
-import { icons } from "../icons.js";
-import { METRICS, metricByKey, metricValue, type MetricDefinition } from "../metrics.js";
-import type { AppContext, Measurement, MetricKey, RangeKey } from "../types.js";
+import { renderLineChart, sparklineMarkup, type ChartPoint } from "../ui/chart.js";
+import { deltaChip, emptyState, viewHead } from "../ui/components.js";
+import { h } from "../core/dom.js";
+import { formatMetric } from "../core/format.js";
+import { icons } from "../ui/icons.js";
+import { METRICS, metricByKey, metricValue, type MetricDefinition } from "../ui/metrics.js";
+import type { AppContext, Measurement, MetricKey, RangeKey } from "../core/types.js";
 
 let selectedMetric: MetricKey = "weight_kg";
 let activeRange: RangeKey = "all";

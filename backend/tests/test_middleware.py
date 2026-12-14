@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
-from app.middleware import BodySizeLimitMiddleware
+from app.core.middleware import BodySizeLimitMiddleware
 
 
 async def _ok_app(scope, receive, send):

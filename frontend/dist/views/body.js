@@ -1,7 +1,7 @@
-import { emptyState, viewHead } from "../components.js";
-import { h } from "../dom.js";
-import { clamp, formatMetric, formatNumber, share } from "../format.js";
-import { icons } from "../icons.js";
+import { emptyState, viewHead } from "../ui/components.js";
+import { h } from "../core/dom.js";
+import { clamp, formatMetric, formatNumber, share } from "../core/format.js";
+import { icons } from "../ui/icons.js";
 const REGION_LABELS = {
     left_arm: "Левая рука",
     right_arm: "Правая рука",

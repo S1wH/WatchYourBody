@@ -1,13 +1,13 @@
-import { api } from "./api.js";
-import { avatarEl } from "./components.js";
-import { h } from "./dom.js";
-import { sexLabel } from "./format.js";
-import { icons } from "./icons.js";
+import { api } from "./core/api.js";
+import { avatarEl } from "./ui/components.js";
+import { h } from "./core/dom.js";
+import { sexLabel } from "./core/format.js";
+import { icons } from "./ui/icons.js";
 import {
   connectRealtime,
   disconnectRealtime,
   onChatEvent,
-} from "./realtime.js";
+} from "./core/realtime.js";
 import type {
   AppContext,
   AuthProviders,
@@ -15,8 +15,8 @@ import type {
   Route,
   Theme,
   User,
-} from "./types.js";
-import { loadFontScale } from "./settings.js";
+} from "./core/types.js";
+import { loadFontScale } from "./core/settings.js";
 import { renderAdmin } from "./views/admin.js";
 import { renderAuth } from "./views/auth.js";
 import { renderBody } from "./views/body.js";

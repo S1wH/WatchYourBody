@@ -1,8 +1,8 @@
-import { api } from "../api.js";
-import { confirmAction, deltaChip, emptyState, scoreRing, viewHead } from "../components.js";
-import { h } from "../dom.js";
-import { formatDate, formatDateShort, formatMetric, formatNumber, formatYear, share, } from "../format.js";
-import { icons } from "../icons.js";
+import { api } from "../core/api.js";
+import { confirmAction, deltaChip, emptyState, scoreRing, viewHead } from "../ui/components.js";
+import { h } from "../core/dom.js";
+import { formatDate, formatDateShort, formatMetric, formatNumber, formatYear, share, } from "../core/format.js";
+import { icons } from "../ui/icons.js";
 export function renderOverview(ctx) {
     const latest = ctx.measurements[0];
     const previous = ctx.measurements[1];

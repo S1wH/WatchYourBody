@@ -75,7 +75,7 @@ python -m uvicorn app.main:app --reload --port 8000
 ```powershell
 docker run -d -p 6379:6379 redis:7-alpine
 cd backend
-python -m celery -A app.celery_app.celery worker --loglevel=info --pool=solo
+python -m celery -A app.worker.celery_app.celery worker --loglevel=info --pool=solo
 ```
 
 Готовый скомпилированный JS лежит в `frontend/dist`; после правок TypeScript выполните `npm run build`.
@@ -100,7 +100,7 @@ Copy-Item .env.example .env
 | `WYB_MAX_UPLOAD_MB` | `15` | Максимальный размер PDF |
 | `WYB_INVITE_CODE` | пусто | Если задан, регистрация требует этот код |
 | `WYB_FRONTEND_DIR` | `frontend` | Папка со статикой фронтенда |
-| `WYB_DEV_MODE` | `false` | Показывать ссылку подтверждения в API вместо письма (только локально) |
+| `WYB_DEV_MODE` | `false` | Локальный режим: письма не отправляются, после регистрации сразу вход; ссылки сброса пароля возвращаются в API |
 | `SMTP_HOST` / `SMTP_PORT` | пусто / `587` | SMTP-сервер для писем |
 | `SMTP_USERNAME` / `SMTP_PASSWORD` | пусто | Логин и пароль приложения |
 | `SMTP_FROM` | = логин | Адрес отправителя |
@@ -128,7 +128,7 @@ SMTP_FROM=WatchYourBody <you@yandex.ru>
 
 Для Яндекс.Почты, Mail.ru и Gmail нужен «пароль приложения», а не обычный пароль от аккаунта. Порт 587 обычно работает с `SMTP_STARTTLS=true`, порт 465 — с `SMTP_SSL=true`.
 
-Если SMTP не настроен, письмо не уйдёт. Для локальной разработки можно включить `WYB_DEV_MODE=true`: ссылка подтверждения вернётся в ответе API и появится в интерфейсе. В продакшене эту опцию держите выключенной.
+Если SMTP не настроен, письмо не уйдёт. Для локальной разработки включите `WYB_DEV_MODE=true`: письма не отправляются вообще, а после регистрации аккаунт сразу считается подтверждённым и вы входите в него. Ссылки для сброса пароля по-прежнему возвращаются в ответе API и появляются в интерфейсе. В продакшене эту опцию держите выключенной.
 
 ### Администратор
 
@@ -181,7 +181,7 @@ curl -b cookies.txt -F "file=@inbody.pdf;type=application/pdf" \
 
 | Метод | Путь | Описание |
 | --- | --- | --- |
-| `GET` | `/api/health` | Проверка живости |
+| `GET` | `/api/health` | Проверка живости (алиас: `/health`) |
 | `GET` | `/api/auth/session` | Текущий пользователь или `null` |
 | `GET` | `/api/auth/providers` | Какие способы входа настроены |
 | `POST` | `/api/auth/register` | Регистрация по почте |
@@ -240,24 +240,31 @@ python -m pytest -q
 WatchYourBody/
 ├── backend/
 │   ├── app/
-│   │   ├── admin_api.py    # /api/admin/*
-│   │   ├── antivirus.py    # ClamAV
-│   │   ├── api.py          # измерения, экспорт, PDF-задачи
-│   │   ├── auth.py         # хеши, сессии, cookie, подтверждение почты
-│   │   ├── auth_api.py     # /api/auth/*
-│   │   ├── celery_app.py   # Celery + Redis
-│   │   ├── chat_api.py     # /api/chats/*
-│   │   ├── chat_media.py   # проверка и хранение фото/видео
-│   │   ├── config.py       # настройки из .env
-│   │   ├── db.py           # SQLite: схема, миграции, запросы
-│   │   ├── friends_api.py  # /api/friends/*
-│   │   ├── mailer.py       # отправка писем через SMTP
 │   │   ├── main.py         # FastAPI + статика
-│   │   ├── pdf_jobs.py     # фоновая обработка PDF
-│   │   ├── pdf_parser.py   # разбор отчётов InBody
-│   │   ├── profile_api.py  # /api/profile
-│   │   ├── schemas.py      # Pydantic-модели
-│   │   └── tasks.py        # Celery-задача
+│   │   ├── db.py           # SQLite: схема, миграции, запросы
+│   │   ├── api/            # HTTP-роутеры /api/*
+│   │   │   ├── admin.py    # /api/admin/*
+│   │   │   ├── auth.py     # /api/auth/*
+│   │   │   ├── chat.py     # /api/chats/*
+│   │   │   ├── friends.py  # /api/friends/*
+│   │   │   ├── measurements.py  # измерения, экспорт, PDF-задачи
+│   │   │   ├── profile.py  # /api/profile
+│   │   │   └── schemas.py  # Pydantic-модели
+│   │   ├── core/           # настройки и общая инфраструктура
+│   │   │   ├── auth.py     # хеши, сессии, cookie, подтверждение почты
+│   │   │   ├── config.py   # настройки из .env
+│   │   │   ├── middleware.py
+│   │   │   └── rate_limit.py
+│   │   ├── services/       # прикладные сервисы
+│   │   │   ├── antivirus.py    # ClamAV
+│   │   │   ├── chat_media.py   # проверка и хранение фото/видео
+│   │   │   ├── chat_realtime.py
+│   │   │   ├── mailer.py       # отправка писем через SMTP
+│   │   │   ├── pdf_jobs.py     # фоновая обработка PDF
+│   │   │   └── pdf_parser.py   # разбор отчётов InBody
+│   │   └── worker/         # Celery
+│   │       ├── celery_app.py   # Celery + Redis
+│   │       └── tasks.py        # Celery-задача
 │   ├── scripts/           # операторские CLI
 │   ├── tests/
 │   ├── requirements.txt
@@ -266,17 +273,20 @@ WatchYourBody/
 │   ├── assets/            # SVG-схемы тела и лицензии
 │   ├── index.html
 │   ├── styles.css
-│   ├── src/               # TypeScript
+│   ├── src/
+│   │   ├── core/          # api, dom, format, realtime, settings, types
+│   │   ├── ui/            # chart, components, emoji, icons, metrics
+│   │   ├── views/         # экраны приложения
+│   │   └── main.ts        # точка входа и клиентский роутинг
 │   └── dist/              # собранный JS
 ├── deploy/pythonanywhere/ # WSGI-вход
+├── tools/redis/           # локальный Redis для Windows
+├── artifacts/             # архивы и бэкапы
 ├── docker-compose.yml     # Redis + ClamAV
 ├── Dockerfile             # образ для Hostless
 ├── hostless.yaml          # конфиг Hostless.cloud
 ├── run.py                 # единая точка сборки/запуска
 ├── .env.example
-├── HOSTING.md             # VPS и общий хостинг
-├── HOSTLESS.md            # деплой на Hostless.cloud
-├── SECURITY.md
 └── README.md
 ```
 

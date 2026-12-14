@@ -148,7 +148,7 @@ def run_stack(host: str, port: int, reload: bool, build: bool, worker: bool) -> 
                 "-m",
                 "celery",
                 "-A",
-                "app.celery_app.celery",
+                "app.worker.celery_app.celery",
                 "worker",
                 "--loglevel=info",
             ]
@@ -197,7 +197,7 @@ def run_worker(pool: str | None) -> int:
         "-m",
         "celery",
         "-A",
-        "app.celery_app.celery",
+        "app.worker.celery_app.celery",
         "worker",
         "--loglevel=info",
     ]
