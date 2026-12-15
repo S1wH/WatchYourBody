@@ -171,7 +171,7 @@ export function renderImport(ctx) {
         "Вода, белок, кости, висцеральный жир",
         "ИМТ, обмен веществ и норма калорий",
         "Сегменты рук, ног и туловища",
-    ].map((text) => h("li", null, h("span", { class: "check", html: icons.check }), text)))), h("article", { class: "card info-card" }, h("h2", null, "Приватность"), h("p", { class: "muted" }, "PDF обрабатывается на вашем сервере, данные хранятся в SQLite и никуда не отправляются.")));
+    ].map((text) => h("li", null, h("span", { class: "check", html: icons.check }), text)))), h("article", { class: "card info-card" }, h("h2", null, "Приватность"), h("p", { class: "muted" })));
     return h("section", { class: "view" }, viewHead("Новое измерение", "Импорт"), h("div", { class: "import-layout" }, h("div", { class: "import-main" }, zone, fileInput, result), aside));
 }
 function renderResult(measurement, existed, sexNote = "") {

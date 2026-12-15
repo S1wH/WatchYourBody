@@ -2,6 +2,7 @@ import { api } from "../core/api.js";
 import { avatarEl, viewHead } from "../ui/components.js";
 import { h } from "../core/dom.js";
 import { EMOJI_GROUPS } from "../ui/emoji.js";
+import { formatDate, formatMetric, sexLabel } from "../core/format.js";
 import { icons } from "../ui/icons.js";
 import { onChatEvent } from "../core/realtime.js";
 import type {
@@ -10,6 +11,7 @@ import type {
   ChatMessage,
   ChatPeer,
   Friend,
+  FriendProgress,
 } from "../core/types.js";
 
 let selectedChatId: number | null = null;
@@ -96,7 +98,7 @@ export function renderChats(ctx: AppContext): HTMLElement {
     "section",
     { class: "view chat-view" },
     viewHead(
-      "Общение",
+      "",
       "Чаты",
       h(
         "button",
@@ -169,39 +171,23 @@ export function renderChats(ctx: AppContext): HTMLElement {
     );
   }
 
-  const recordMenu = h(
-    "div",
-    { class: "record-menu", hidden: true },
-    h(
-      "button",
-      {
-        type: "button",
-        onclick: () => void startRecording("audio"),
-      },
-      h("span", { class: "btn-icon", html: icons.mic }),
-      "Голосовое",
-    ),
-    h(
-      "button",
-      {
-        type: "button",
-        onclick: () => void startRecording("video_note"),
-      },
-      h("span", { class: "btn-icon", html: icons.videoNote }),
-      "Кружок",
-    ),
-  );
   const recordButton = h("button", {
-    class: "icon-btn",
+    class: "icon-btn record-button",
     type: "button",
-    "aria-label": "Записать голосовое или кружок",
+    "aria-label": "Удерживайте для записи. Нажмите, чтобы переключить режим.",
     html: icons.mic,
-    onclick: () => {
-      recordMenu.hidden = !recordMenu.hidden;
-      picker.hidden = true;
-    },
+    onpointerdown: (event: PointerEvent) => beginHold(event),
+    onpointermove: (event: PointerEvent) => moveHold(event),
+    onpointerup: (event: PointerEvent) => endHold(event),
+    onpointercancel: () => abortHold(),
+    oncontextmenu: (event: Event) => event.preventDefault(),
   });
   const recordTimerLabel = h("span", { class: "record-timer" }, "00:00");
+  const recordHint = h(
+    "span",
+    { class: "record-hint" },
+    "Отпустите, чтобы отправить",
+  );
   const recordPreview = h("video", {
     class: "record-preview",
     autoplay: true,
@@ -209,24 +195,41 @@ export function renderChats(ctx: AppContext): HTMLElement {
     playsInline: true,
     hidden: true,
   });
+  const recordMic = h("div", {
+    class: "record-mic",
+    html: icons.mic,
+    hidden: true,
+  });
+  const recordStage = h(
+    "div",
+    { class: "record-stage" },
+    recordPreview,
+    recordMic,
+    h(
+      "div",
+      { class: "record-stage-overlay" },
+      h("span", { class: "record-dot" }),
+      recordTimerLabel,
+    ),
+  );
   const recordPanel = h(
     "div",
     { class: "chat-recording", hidden: true },
-    h("span", { class: "record-dot" }),
-    recordTimerLabel,
-    recordPreview,
+    recordStage,
     h(
-      "button",
-      { class: "btn btn-small", type: "button", onclick: () => stopRecording() },
-      "Стоп",
+      "div",
+      { class: "record-controls" },
+      recordHint,
+      h(
+        "button",
+        {
+          class: "btn btn-small",
+          type: "button",
+          onclick: () => cancelRecording(),
+        },
+        "Отмена",
+      ),
     ),
-    h("button", {
-      class: "icon-btn",
-      type: "button",
-      "aria-label": "Отменить запись",
-      html: icons.close,
-      onclick: () => cancelRecording(),
-    }),
   );
   const composerRow = h(
     "div",
@@ -239,7 +242,7 @@ export function renderChats(ctx: AppContext): HTMLElement {
     sendButton,
   );
 
-  composer.append(picker, recordMenu, recordPanel, composerRow);
+  composer.append(picker, recordPanel, composerRow);
 
   function insertEmoji(emoji: string): void {
     const start = textarea.selectionStart ?? textarea.value.length;
@@ -267,6 +270,91 @@ export function renderChats(ctx: AppContext): HTMLElement {
   let recordingStartedAt = 0;
   let recordingTimer = 0;
   let discardRecording = false;
+  let recordMode: "audio" | "video_note" = "audio";
+  let holdTimer = 0;
+  let holdStart: { x: number; y: number } | null = null;
+  let holdReleased = false;
+  let cancelIntent = false;
+
+  function syncRecordButton(): void {
+    recordButton.innerHTML =
+      recordMode === "audio" ? icons.mic : icons.videoNote;
+    recordButton.classList.toggle("video-note-mode", recordMode === "video_note");
+    recordButton.setAttribute(
+      "aria-label",
+      recordMode === "audio"
+        ? "Удерживайте для голосового. Нажмите, чтобы переключить на кружок."
+        : "Удерживайте для кружка. Нажмите, чтобы переключить на голосовое.",
+    );
+  }
+  syncRecordButton();
+
+  function beginHold(event: PointerEvent): void {
+    if (
+      recorder ||
+      holdTimer ||
+      (event.pointerType === "mouse" && event.button !== 0)
+    ) {
+      return;
+    }
+    event.preventDefault();
+    holdStart = { x: event.clientX, y: event.clientY };
+    holdReleased = false;
+    cancelIntent = false;
+    try {
+      recordButton.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture is best-effort.
+    }
+    holdTimer = window.setTimeout(() => {
+      holdTimer = 0;
+      if (!holdReleased) void startRecording(recordMode);
+    }, 220);
+  }
+
+  function moveHold(event: PointerEvent): void {
+    if (!holdStart || !recorder) return;
+    const distance = Math.hypot(
+      event.clientX - holdStart.x,
+      event.clientY - holdStart.y,
+    );
+    cancelIntent = distance > 90;
+    recordHint.textContent = cancelIntent
+      ? "Отпустите, чтобы отменить"
+      : "Отпустите, чтобы отправить";
+    recordPanel.classList.toggle("will-cancel", cancelIntent);
+  }
+
+  function endHold(event: PointerEvent): void {
+    holdReleased = true;
+    holdStart = null;
+    if (holdTimer) {
+      window.clearTimeout(holdTimer);
+      holdTimer = 0;
+      recordMode = recordMode === "audio" ? "video_note" : "audio";
+      syncRecordButton();
+      return;
+    }
+    if (!recorder) return;
+    if (cancelIntent) {
+      cancelRecording();
+    } else {
+      stopRecording();
+    }
+    if (recordButton.hasPointerCapture(event.pointerId)) {
+      recordButton.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  function abortHold(): void {
+    holdReleased = true;
+    holdStart = null;
+    if (holdTimer) {
+      window.clearTimeout(holdTimer);
+      holdTimer = 0;
+    }
+    if (recorder) cancelRecording();
+  }
 
   function supportedMime(kind: "audio" | "video_note"): string {
     const candidates =
@@ -288,7 +376,6 @@ export function renderChats(ctx: AppContext): HTMLElement {
 
   async function startRecording(kind: "audio" | "video_note"): Promise<void> {
     if (recorder || selectedChatId === null) return;
-    recordMenu.hidden = true;
     picker.hidden = true;
     if (
       !navigator.mediaDevices?.getUserMedia ||
@@ -310,6 +397,10 @@ export function renderChats(ctx: AppContext): HTMLElement {
               },
             },
       );
+      if (holdReleased) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       const mimeType = supportedMime(kind);
       const mediaRecorder = new MediaRecorder(
         stream,
@@ -322,9 +413,12 @@ export function renderChats(ctx: AppContext): HTMLElement {
       discardRecording = false;
       recordingStartedAt = Date.now();
       recordTimerLabel.textContent = "00:00";
+      recordHint.textContent = "Отпустите, чтобы отправить";
+      recordPanel.classList.toggle("video-note", kind === "video_note");
+      recordPanel.classList.remove("will-cancel");
       recordPreview.hidden = kind !== "video_note";
+      recordMic.hidden = kind === "video_note";
       recordPreview.srcObject = kind === "video_note" ? stream : null;
-      composerRow.hidden = true;
       recordPanel.hidden = false;
 
       mediaRecorder.addEventListener("dataavailable", (event) => {
@@ -370,13 +464,15 @@ export function renderChats(ctx: AppContext): HTMLElement {
     window.clearInterval(recordingTimer);
     recordingStream?.getTracks().forEach((track) => track.stop());
     recordPreview.srcObject = null;
+    recordPreview.hidden = true;
+    recordMic.hidden = true;
     recorder = null;
     recordingStream = null;
     recordingChunks = [];
     recordingKind = null;
     discardRecording = false;
     recordPanel.hidden = true;
-    composerRow.hidden = false;
+    recordPanel.classList.remove("video-note", "will-cancel");
 
     if (discard || chunks.length === 0 || !kind) return;
     const blob = new Blob(chunks, { type: mime });
@@ -424,13 +520,6 @@ export function renderChats(ctx: AppContext): HTMLElement {
       !emojiButton.contains(event.target as Node)
     ) {
       picker.hidden = true;
-    }
-    if (
-      !recordMenu.hidden &&
-      !recordMenu.contains(event.target as Node) &&
-      !recordButton.contains(event.target as Node)
-    ) {
-      recordMenu.hidden = true;
     }
   };
   document.addEventListener("click", closePicker);
@@ -636,12 +725,147 @@ export function renderChats(ctx: AppContext): HTMLElement {
           onclick: closeChat,
         },
       ),
-      avatarEl(peer.avatar_url, peer.display_name, "md"),
+      h(
+        "button",
+        {
+          class: "chat-peer-avatar",
+          type: "button",
+          "aria-label": `Открыть профиль ${peer.display_name}`,
+          onclick: () => void openPeerProfile(),
+        },
+        avatarEl(peer.avatar_url, peer.display_name, "md"),
+      ),
       h(
         "div",
         { class: "chat-peer" },
         h("strong", null, peer.display_name),
       ),
+    );
+  }
+
+  function metricTile(label: string, value: string, hint?: string): HTMLElement {
+    return h(
+      "div",
+      { class: "friend-metric" },
+      h("span", { class: "muted" }, label),
+      h("strong", null, value),
+      hint ? h("span", { class: "muted" }, hint) : null,
+    );
+  }
+
+  async function openPeerProfile(): Promise<void> {
+    const target = peer;
+    if (!target) return;
+    const dialog = h("dialog", { class: "chat-dialog peer-profile-dialog" });
+    const content = h(
+      "div",
+      { class: "chat-dialog-body" },
+      h("p", { class: "muted" }, "Загружаем профиль…"),
+    );
+    const close = (): void => dialog.close();
+    dialog.append(content);
+    document.body.append(dialog);
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    dialog.showModal();
+
+    try {
+      const progress = await api.friends.progress(target.id);
+      content.replaceChildren(renderPeerProfile(progress, close));
+    } catch (error) {
+      content.replaceChildren(
+        h(
+          "div",
+          { class: "chat-dialog-head" },
+          h("h2", null, "Профиль"),
+          h("button", {
+            class: "icon-btn",
+            type: "button",
+            "aria-label": "Закрыть",
+            html: icons.close,
+            onclick: close,
+          }),
+        ),
+        h(
+          "p",
+          { class: "profile-error" },
+          error instanceof Error
+            ? error.message
+            : "Не удалось загрузить профиль",
+        ),
+      );
+    }
+  }
+
+  function renderPeerProfile(
+    progress: FriendProgress,
+    close: () => void,
+  ): HTMLElement {
+    const latest = progress.latest;
+    const musclePercent =
+      latest && latest.weight_kg > 0
+        ? (latest.muscle_mass_kg / latest.weight_kg) * 100
+        : null;
+    const sex = progress.friend.sex ?? null;
+    return h(
+      "div",
+      { class: "peer-profile" },
+      h(
+        "div",
+        { class: "chat-dialog-head" },
+        h("h2", null, "Профиль"),
+        h("button", {
+          class: "icon-btn",
+          type: "button",
+          "aria-label": "Закрыть",
+          html: icons.close,
+          onclick: close,
+        }),
+      ),
+      h(
+        "div",
+        { class: "profile-identity peer-profile-identity" },
+        avatarEl(progress.friend.avatar_url, progress.friend.display_name, "xl"),
+        h(
+          "div",
+          { class: "profile-identity-copy" },
+          h("h2", null, progress.friend.display_name),
+          h("p", { class: "muted" }, "Друг"),
+          h("span", { class: `sex-badge ${sex ?? "unknown"}` }, sexLabel(sex)),
+        ),
+      ),
+      latest
+        ? h(
+            "div",
+            { class: "friend-metrics peer-profile-metrics" },
+            metricTile("Вес", formatMetric(latest.weight_kg, "кг")),
+            metricTile(
+              "Мышцы",
+              formatMetric(musclePercent, "%"),
+              formatMetric(latest.muscle_mass_kg, "кг"),
+            ),
+            metricTile("Жир", formatMetric(latest.body_fat_pct, "%")),
+            metricTile("ИМТ", formatMetric(latest.bmi, "")),
+            metricTile(
+              "Висцеральный жир",
+              latest.visceral_fat === null ? "—" : String(latest.visceral_fat),
+            ),
+            metricTile(
+              "InBody",
+              latest.inbody_score === null ? "—" : `${latest.inbody_score}/100`,
+            ),
+          )
+        : h(
+            "p",
+            { class: "muted" },
+            "Друг ещё не загрузил ни одного отчёта.",
+          ),
+      latest
+        ? h(
+            "p",
+            { class: "muted peer-profile-date" },
+            `Последнее измерение · ${formatDate(latest.measured_at)}`,
+          )
+        : null,
     );
   }
 
@@ -995,10 +1219,6 @@ export function renderChats(ctx: AppContext): HTMLElement {
     if (recorder) {
       event.preventDefault();
       cancelRecording();
-      return;
-    }
-    if (!recordMenu.hidden) {
-      recordMenu.hidden = true;
       return;
     }
     if (!picker.hidden) {

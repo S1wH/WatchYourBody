@@ -3958,6 +3958,7 @@ body.chat-page .main {
 body.chat-page #view {
   flex: 1;
   min-height: 0;
+  max-width: none;
   overflow: hidden;
 }
 
@@ -3980,7 +3981,7 @@ body.chat-page .chat-layout {
 
 .chat-layout {
   display: grid;
-  grid-template-columns: 310px minmax(0, 1fr);
+  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
   gap: 16px;
   height: calc(100dvh - 200px);
   min-height: 540px;
@@ -4118,6 +4119,43 @@ body.chat-page .chat-layout {
   font-size: 10.5px;
 }
 
+.chat-peer-avatar {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+.chat-peer-avatar:hover {
+  opacity: 0.82;
+}
+
+.peer-profile-dialog {
+  width: min(94vw, 520px);
+}
+
+.peer-profile {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.peer-profile-identity {
+  gap: 14px;
+}
+
+.peer-profile-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.peer-profile-date {
+  margin: 0;
+  font-size: 11.5px;
+}
+
 .chat-back {
   display: none;
 }
@@ -4229,56 +4267,85 @@ body.chat-page .chat-layout {
   object-fit: cover;
 }
 
-.record-menu {
-  position: absolute;
-  bottom: 66px;
-  left: 12px;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
+.record-button {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.record-menu[hidden] {
-  display: none;
-}
-
-.record-menu button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.record-menu button:hover {
-  background: var(--surface-2);
+.record-button.video-note-mode {
+  color: var(--accent);
 }
 
 .chat-recording {
+  position: absolute;
+  bottom: 72px;
+  left: 50%;
+  z-index: 25;
   display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
-  border-radius: 12px;
-  background: var(--surface-2);
-  font-size: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  transform: translateX(-50%);
 }
 
 .chat-recording[hidden] {
   display: none;
+}
+
+.chat-recording.will-cancel {
+  border-color: var(--danger);
+}
+
+.record-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 120px;
+  min-height: 120px;
+}
+
+.chat-recording.video-note .record-stage {
+  min-width: 260px;
+  min-height: 260px;
+}
+
+.record-mic {
+  display: grid;
+  place-items: center;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--accent);
+}
+
+.record-mic[hidden] {
+  display: none;
+}
+
+.record-mic svg {
+  width: 42px;
+  height: 42px;
+}
+
+.record-stage-overlay {
+  position: absolute;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 11px;
 }
 
 .record-dot {
@@ -4302,8 +4369,8 @@ body.chat-page .chat-layout {
 }
 
 .record-preview {
-  width: 52px;
-  height: 52px;
+  width: 260px;
+  height: 260px;
   border-radius: 50%;
   background: #000;
   object-fit: cover;
@@ -4313,8 +4380,15 @@ body.chat-page .chat-layout {
   display: none;
 }
 
-.chat-recording .btn {
-  margin-left: auto;
+.record-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.record-hint {
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .chat-composer-row[hidden] {

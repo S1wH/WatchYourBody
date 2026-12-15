@@ -34,6 +34,11 @@ export function renderProfile(ctx) {
         placeholder: "Текущий пароль",
         autocomplete: "current-password",
     });
+    const birthDateInput = h("input", {
+        type: "date",
+        max: new Date().toISOString().slice(0, 10),
+        autocomplete: "bday",
+    });
     const sexButtons = SEX_OPTIONS.map((option) => h("button", {
         type: "button",
         class: `sex-option ${option.value}`,
@@ -61,6 +66,7 @@ export function renderProfile(ctx) {
         emailStatus.className = `profile-email-status ${currentUser.email_verified ? "ok" : "warn"}`;
         resendButton.hidden = currentUser.email_verified || !currentUser.email;
         emailInput.value = currentUser.email ?? "";
+        birthDateInput.value = currentUser.birth_date ?? "";
         selectedSex = currentUser.sex;
         syncSex();
     };
@@ -135,7 +141,13 @@ export function renderProfile(ctx) {
             if (selectedSex && selectedSex !== currentUser.sex) {
                 payload.sex = selectedSex;
             }
-            if (!payload.email && !payload.sex) {
+            const birthDate = birthDateInput.value.trim();
+            if (birthDate !== (currentUser.birth_date ?? "")) {
+                payload.birth_date = birthDate;
+            }
+            if (!payload.email &&
+                !payload.sex &&
+                payload.birth_date === undefined) {
                 notice.textContent = "Изменений нет.";
                 return;
             }
@@ -166,7 +178,7 @@ export function renderProfile(ctx) {
                 saveButton.disabled = false;
             }
         },
-    }, h("label", { class: "field" }, h("span", null, "Почта"), emailInput, h("span", { class: "profile-email-line" }, emailStatus, resendButton)), h("label", { class: "field" }, h("span", null, "Текущий пароль"), currentPasswordInput, h("small", { class: "muted" }, "Нужен только для смены почты.")), h("div", { class: "field" }, h("span", null, "Пол"), sexChoice, h("small", { class: "muted" }, "Пол определяет схему тела: мужскую или женскую.")), error, notice, saveButton);
+    }, h("label", { class: "field" }, h("span", null, "Почта"), emailInput, h("span", { class: "profile-email-line" }, emailStatus, resendButton)), h("label", { class: "field" }, h("span", null, "Текущий пароль"), currentPasswordInput, h("small", { class: "muted" }, "Нужен только для смены почты.")), h("label", { class: "field" }, h("span", null, "Дата рождения"), birthDateInput, h("small", { class: "muted" }, "Используется в профиле и расчётах возраста.")), h("div", { class: "field" }, h("span", null, "Пол"), sexChoice, h("small", { class: "muted" }, "Пол определяет схему тела: мужскую или женскую.")), error, notice, saveButton);
     const fontButtons = FONT_SCALES.map((option) => h("button", {
         type: "button",
         class: `font-option${currentFontScale() === option.value ? " active" : ""}`,

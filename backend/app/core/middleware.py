@@ -22,7 +22,9 @@ CSP = (
     "img-src 'self' data:; "
     "style-src 'self' 'unsafe-inline'; "
     "script-src 'self'; "
-    "connect-src 'self'; "
+    # 'self' does not reliably cover the ws:/wss: schemes, which the chat
+    # WebSocket needs, so allow them explicitly.
+    "connect-src 'self' ws: wss:; "
     "font-src 'self'; "
     "media-src 'self'; "
     "worker-src 'none'"

@@ -430,7 +430,7 @@ def test_chat_flow(client: TestClient) -> None:
             "file": (
                 "note.webm",
                 b"\x1a\x45\xdf\xa3" + b"\x00" * 32,
-                "video/webm",
+                "video/webm;codecs=vp9,opus",
             )
         },
     )
@@ -443,7 +443,7 @@ def test_chat_flow(client: TestClient) -> None:
             "file": (
                 "voice.webm",
                 b"\x1a\x45\xdf\xa3" + b"\x00" * 32,
-                "audio/webm",
+                "audio/webm;codecs=opus",
             )
         },
     )
@@ -661,6 +661,18 @@ def test_profile_sex_and_email(client: TestClient) -> None:
     assert sex.json()["user"]["sex"] == "female"
     assert client.patch("/api/profile", json={"sex": "other"}).status_code == 400
 
+    born = client.patch("/api/profile", json={"birth_date": "1990-05-17"})
+    assert born.status_code == 200
+    assert born.json()["user"]["birth_date"] == "1990-05-17"
+    assert (
+        client.patch("/api/profile", json={"birth_date": "17.05.1990"}).status_code
+        == 400
+    )
+    assert (
+        client.patch("/api/profile", json={"birth_date": "2999-01-01"}).status_code
+        == 400
+    )
+
     assert (
         client.patch("/api/profile", json={"email": "new@example.com"}).status_code
         == 403
@@ -680,6 +692,11 @@ def test_profile_sex_and_email(client: TestClient) -> None:
     session = client.get("/api/auth/session").json()["user"]
     assert session["email_verified"] is True
     assert session["sex"] == "female"
+    assert session["birth_date"] == "1990-05-17"
+
+    cleared = client.patch("/api/profile", json={"birth_date": ""})
+    assert cleared.status_code == 200
+    assert cleared.json()["user"]["birth_date"] is None
 
 
 def test_avatar_upload(client: TestClient) -> None:

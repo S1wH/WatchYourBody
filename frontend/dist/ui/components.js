@@ -2,7 +2,7 @@ import { h } from "../core/dom.js";
 import { formatDate, formatDelta, formatMetric } from "../core/format.js";
 import { icons } from "./icons.js";
 export function viewHead(eyebrow, title, ...actions) {
-    return h("header", { class: "view-head" }, h("div", { class: "view-heading" }, h("p", { class: "eyebrow" }, eyebrow), h("h1", null, title)), actions.length > 0 ? h("div", { class: "view-actions" }, ...actions) : null);
+    return h("header", { class: "view-head" }, h("div", { class: "view-heading" }, eyebrow ? h("p", { class: "eyebrow" }, eyebrow) : null, h("h1", null, title)), actions.length > 0 ? h("div", { class: "view-actions" }, ...actions) : null);
 }
 export function deltaChip(current, previous, better, unit, digits = 1, fallback = "нет динамики") {
     if (current === null || current === undefined) {

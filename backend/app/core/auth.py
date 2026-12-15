@@ -158,6 +158,7 @@ def public_user(user: dict[str, Any]) -> dict[str, Any]:
         "display_name": user["display_name"],
         "avatar_url": user["avatar_url"],
         "sex": user.get("sex"),
+        "birth_date": user.get("birth_date"),
         "friend_code": user["friend_code"],
         "has_password": bool(user["password_hash"]),
         "email_verified": bool(user.get("email_verified", 1)),

@@ -13,7 +13,7 @@ export function viewHead(
     h(
       "div",
       { class: "view-heading" },
-      h("p", { class: "eyebrow" }, eyebrow),
+      eyebrow ? h("p", { class: "eyebrow" }, eyebrow) : null,
       h("h1", null, title),
     ),
     actions.length > 0 ? h("div", { class: "view-actions" }, ...actions) : null,

@@ -57,6 +57,7 @@ class UserOut(BaseModel):
     display_name: str
     avatar_url: str | None
     sex: str | None = None
+    birth_date: str | None = None
     friend_code: str
     has_password: bool
     email_verified: bool = True
@@ -66,6 +67,7 @@ class UserOut(BaseModel):
 class ProfileUpdateIn(BaseModel):
     email: str | None = Field(default=None, max_length=254)
     sex: str | None = None
+    birth_date: str | None = Field(default=None, max_length=10)
     current_password: str | None = Field(default=None, max_length=256)
 
 
@@ -117,6 +119,7 @@ class FriendUserOut(BaseModel):
     id: int
     display_name: str
     avatar_url: str | None = None
+    sex: str | None = None
 
 
 class FriendMainMetrics(BaseModel):

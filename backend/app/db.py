@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS users (
     display_name            TEXT NOT NULL,
     avatar_url              TEXT,
     sex                     TEXT,
+    birth_date              TEXT,
     friend_code             TEXT NOT NULL UNIQUE,
     email_verified          INTEGER NOT NULL DEFAULT 0,
     verification_token_hash TEXT,
@@ -238,6 +239,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE users ADD COLUMN verification_sent_at INTEGER")
     if "sex" not in user_columns:
         conn.execute("ALTER TABLE users ADD COLUMN sex TEXT")
+    if "birth_date" not in user_columns:
+        conn.execute("ALTER TABLE users ADD COLUMN birth_date TEXT")
     if "is_admin" not in user_columns:
         conn.execute("ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0")
     if "password_reset_token_hash" not in user_columns:
@@ -391,6 +394,16 @@ def get_user_by_id(user_id: int) -> dict[str, Any] | None:
 def set_user_sex(user_id: int, sex: str) -> dict[str, Any]:
     with connect() as conn:
         conn.execute("UPDATE users SET sex = ? WHERE id = ?", (sex, user_id))
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    assert row is not None
+    return dict(row)
+
+
+def set_user_birth_date(user_id: int, birth_date: str | None) -> dict[str, Any]:
+    with connect() as conn:
+        conn.execute(
+            "UPDATE users SET birth_date = ? WHERE id = ?", (birth_date, user_id)
+        )
         row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     assert row is not None
     return dict(row)

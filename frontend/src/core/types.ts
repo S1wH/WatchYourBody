@@ -40,6 +40,7 @@ export interface User {
   display_name: string;
   avatar_url: string | null;
   sex: Sex | null;
+  birth_date: string | null;
   friend_code: string;
   has_password: boolean;
   email_verified: boolean;
@@ -168,6 +169,7 @@ export interface Friend {
   id: number;
   display_name: string;
   avatar_url: string | null;
+  sex?: Sex | null;
   latest: FriendMainMetrics | null;
   weight_delta: number | null;
   muscle_delta: number | null;
@@ -192,6 +194,7 @@ export interface FriendProgress {
     id: number;
     display_name: string;
     avatar_url: string | null;
+    sex?: Sex | null;
   };
   latest: FriendMainMetrics | null;
   series: FriendMainMetrics[];

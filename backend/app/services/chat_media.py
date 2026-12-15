@@ -58,6 +58,7 @@ def save_chat_media(
 
     _prepare_dir()
     safe_name = Path(original_name or "file").name[:255]
+    mime = (mime or "").split(";", 1)[0].strip().lower()
 
     if mime.startswith("image/"):
         return _save_image(payload, safe_name)

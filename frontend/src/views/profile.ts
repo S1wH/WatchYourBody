@@ -52,6 +52,11 @@ export function renderProfile(ctx: AppContext): HTMLElement {
     placeholder: "Текущий пароль",
     autocomplete: "current-password",
   });
+  const birthDateInput = h("input", {
+    type: "date",
+    max: new Date().toISOString().slice(0, 10),
+    autocomplete: "bday",
+  });
 
   const sexButtons = SEX_OPTIONS.map((option) =>
     h(
@@ -102,6 +107,7 @@ export function renderProfile(ctx: AppContext): HTMLElement {
     }`;
     resendButton.hidden = currentUser.email_verified || !currentUser.email;
     emailInput.value = currentUser.email ?? "";
+    birthDateInput.value = currentUser.birth_date ?? "";
     selectedSex = currentUser.sex;
     syncSex();
   };
@@ -170,7 +176,12 @@ export function renderProfile(ctx: AppContext): HTMLElement {
         error.textContent = "";
         notice.textContent = "";
 
-        const payload: { email?: string; sex?: Sex; current_password?: string } = {};
+        const payload: {
+          email?: string;
+          sex?: Sex;
+          birth_date?: string;
+          current_password?: string;
+        } = {};
         const email = emailInput.value.trim();
         if (email && email.toLowerCase() !== (currentUser.email ?? "").toLowerCase()) {
           payload.email = email;
@@ -181,8 +192,16 @@ export function renderProfile(ctx: AppContext): HTMLElement {
         if (selectedSex && selectedSex !== currentUser.sex) {
           payload.sex = selectedSex;
         }
+        const birthDate = birthDateInput.value.trim();
+        if (birthDate !== (currentUser.birth_date ?? "")) {
+          payload.birth_date = birthDate;
+        }
 
-        if (!payload.email && !payload.sex) {
+        if (
+          !payload.email &&
+          !payload.sex &&
+          payload.birth_date === undefined
+        ) {
           notice.textContent = "Изменений нет.";
           return;
         }
@@ -230,6 +249,13 @@ export function renderProfile(ctx: AppContext): HTMLElement {
       h("span", null, "Текущий пароль"),
       currentPasswordInput,
       h("small", { class: "muted" }, "Нужен только для смены почты."),
+    ),
+    h(
+      "label",
+      { class: "field" },
+      h("span", null, "Дата рождения"),
+      birthDateInput,
+      h("small", { class: "muted" }, "Используется в профиле и расчётах возраста."),
     ),
     h(
       "div",

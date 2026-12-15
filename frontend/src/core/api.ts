@@ -207,6 +207,7 @@ export const api = {
     update(payload: {
       email?: string;
       sex?: "male" | "female";
+      birth_date?: string;
       current_password?: string;
     }): Promise<ProfileUpdateResult> {
       return request<ProfileUpdateResult>("/api/profile", {

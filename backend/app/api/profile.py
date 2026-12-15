@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import io
+from datetime import date
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -43,6 +44,22 @@ def update_profile(
         if payload.sex not in {"male", "female"}:
             raise HTTPException(status_code=400, detail="Пол: male или female")
         updated = db.set_user_sex(user["id"], payload.sex)
+
+    if payload.birth_date is not None:
+        raw = payload.birth_date.strip()
+        if raw:
+            try:
+                born = date.fromisoformat(raw)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=400, detail="Дата рождения в формате ГГГГ-ММ-ДД"
+                ) from exc
+            if born > date.today() or born.year < 1900:
+                raise HTTPException(status_code=400, detail="Проверьте дату рождения")
+            value = born.isoformat()
+        else:
+            value = None
+        updated = db.set_user_birth_date(user["id"], value)
 
     email_changed = False
     verification_sent = False
