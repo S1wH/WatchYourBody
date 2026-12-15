@@ -111,6 +111,7 @@ CREATE TABLE IF NOT EXISTS chat_attachments (
     size_bytes    INTEGER NOT NULL,
     width         INTEGER,
     height        INTEGER,
+    duration_ms   INTEGER,
     stored_name   TEXT NOT NULL,
     view_once     INTEGER NOT NULL DEFAULT 0,
     viewed_at     TEXT,
@@ -290,6 +291,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE chat_attachments ADD COLUMN viewed_at TEXT")
     if "viewed_by" not in attachment_columns:
         conn.execute("ALTER TABLE chat_attachments ADD COLUMN viewed_by INTEGER")
+    if "duration_ms" not in attachment_columns:
+        conn.execute("ALTER TABLE chat_attachments ADD COLUMN duration_ms INTEGER")
 
 
 def init_db() -> None:
@@ -974,7 +977,8 @@ SELECT m.id, m.conversation_id, m.sender_id, m.text, m.created_at,
        a.id AS attachment_id, a.kind AS attachment_kind, a.mime AS attachment_mime,
        a.width AS attachment_width, a.height AS attachment_height,
        a.size_bytes AS attachment_size, a.view_once AS attachment_view_once,
-       a.viewed_at AS attachment_viewed_at
+       a.viewed_at AS attachment_viewed_at,
+       a.duration_ms AS attachment_duration_ms
   FROM chat_messages m
   JOIN users u ON u.id = m.sender_id
   LEFT JOIN chat_attachments a ON a.message_id = m.id
@@ -1164,14 +1168,15 @@ def add_chat_attachment(
     height: int | None,
     stored_name: str,
     view_once: bool = False,
+    duration_ms: int | None = None,
 ) -> dict[str, Any]:
     with connect() as conn:
         cursor = conn.execute(
             """
             INSERT INTO chat_attachments
                 (message_id, uploader_id, kind, mime, original_name, size_bytes,
-                 width, height, stored_name, view_once, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 width, height, duration_ms, stored_name, view_once, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 message_id,
@@ -1182,6 +1187,7 @@ def add_chat_attachment(
                 size_bytes,
                 width,
                 height,
+                duration_ms,
                 stored_name,
                 1 if view_once else 0,
                 _now(),

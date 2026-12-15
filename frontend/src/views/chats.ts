@@ -34,6 +34,13 @@ function formatTime(iso: string): string {
   return timeFormatter.format(new Date(iso));
 }
 
+function formatClock(value: number): string {
+  const seconds = Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+  return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(
+    seconds % 60,
+  ).padStart(2, "0")}`;
+}
+
 function dayKey(iso: string): string {
   return new Date(iso).toDateString();
 }
@@ -64,6 +71,22 @@ export function renderChats(ctx: AppContext): HTMLElement {
   let listTimer = 0;
   let messageTimer = 0;
   let sending = false;
+  const mediaElements = new Set<HTMLMediaElement>();
+  let activeMediaStop: (() => void) | null = null;
+
+  function registerMedia(element: HTMLMediaElement): void {
+    mediaElements.add(element);
+  }
+
+  function stopAllMedia(): void {
+    for (const element of mediaElements) element.pause();
+    activeMediaStop = null;
+  }
+
+  function activateMedia(stop: () => void): void {
+    if (activeMediaStop && activeMediaStop !== stop) activeMediaStop();
+    activeMediaStop = stop;
+  }
 
   const listBox = h("div", { class: "chat-conversations" });
   const chatHead = h("header", { class: "chat-head" });
@@ -483,6 +506,9 @@ export function renderChats(ctx: AppContext): HTMLElement {
     const mime = recorder?.mimeType || (kind === "audio" ? "audio/webm" : "video/webm");
     const chunks = recordingChunks;
     const discard = discardRecording;
+    const durationMs = recordingStartedAt
+      ? Date.now() - recordingStartedAt
+      : undefined;
 
     window.clearInterval(recordingTimer);
     recordingStream?.getTracks().forEach((track) => track.stop());
@@ -515,7 +541,12 @@ export function renderChats(ctx: AppContext): HTMLElement {
       `${kind === "audio" ? "voice" : "video-note"}.${extension}`,
       { type: mime },
     );
-    await sendMedia(file, kind === "video_note" ? "video_note" : "");
+    await sendMedia(
+      file,
+      kind === "video_note" ? "video_note" : "",
+      false,
+      durationMs,
+    );
   }
 
   textarea.addEventListener("input", autoGrow);
@@ -589,6 +620,217 @@ export function renderChats(ctx: AppContext): HTMLElement {
     );
   }
 
+  function videoNoteNode(attachment: ChatAttachment): HTMLElement {
+    const video = h("video", {
+      class: "chat-video-note",
+      src: attachment.url,
+      playsInline: true,
+      preload: "metadata",
+    });
+    registerMedia(video);
+
+    const ring = h("span", {
+      class: "chat-note-ring",
+      html: '<svg viewBox="0 0 100 100" aria-hidden="true"><circle class="chat-note-ring-track" cx="50" cy="50" r="47"/><circle class="chat-note-ring-progress" cx="50" cy="50" r="47"/></svg>',
+    });
+    const progress = ring.querySelector<SVGCircleElement>(
+      ".chat-note-ring-progress",
+    )!;
+    const circumference = 2 * Math.PI * 47;
+    progress.style.strokeDasharray = String(circumference);
+    progress.style.strokeDashoffset = String(circumference);
+
+    const knownDuration = (attachment.duration_ms ?? 0) / 1000;
+    const mediaDuration = (): number =>
+      Number.isFinite(video.duration) ? video.duration : knownDuration;
+
+    const currentLabel = h("span", { class: "chat-note-time" }, "00:00");
+    const totalLabel = h(
+      "span",
+      { class: "chat-note-time" },
+      formatClock(knownDuration),
+    );
+    const playBadge = h("span", { class: "chat-note-play", html: icons.play });
+    const muteButton = h("button", {
+      class: "chat-note-mute",
+      type: "button",
+      "aria-label": "Выключить звук",
+      html: icons.volume,
+    });
+
+    const stage = h(
+      "div",
+      { class: "chat-video-note-stage" },
+      video,
+      playBadge,
+      h("div", { class: "chat-note-overlay" }, currentLabel, totalLabel),
+      muteButton,
+    );
+
+    const paint = (): void => {
+      const duration = mediaDuration();
+      const ratio = duration > 0 ? Math.min(1, video.currentTime / duration) : 0;
+      progress.style.strokeDashoffset = String(circumference * (1 - ratio));
+      currentLabel.textContent = formatClock(video.currentTime);
+    };
+
+    stage.addEventListener("click", (event) => {
+      if ((event.target as Element).closest(".chat-note-mute")) return;
+      if (video.paused) {
+        void video.play().catch(() => undefined);
+      } else {
+        video.pause();
+      }
+    });
+    muteButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      video.muted = !video.muted;
+      muteButton.innerHTML = video.muted ? icons.volumeOff : icons.volume;
+      muteButton.setAttribute(
+        "aria-label",
+        video.muted ? "Включить звук" : "Выключить звук",
+      );
+    });
+
+    const stop = (): void => video.pause();
+    video.addEventListener("loadedmetadata", () => {
+      totalLabel.textContent = formatClock(mediaDuration());
+      paint();
+    });
+    video.addEventListener("timeupdate", paint);
+    video.addEventListener("play", () => {
+      activateMedia(stop);
+      playBadge.hidden = true;
+    });
+    video.addEventListener("pause", () => {
+      if (activeMediaStop === stop) activeMediaStop = null;
+      playBadge.hidden = false;
+      paint();
+    });
+    video.addEventListener("ended", () => {
+      video.currentTime = 0;
+      paint();
+    });
+    video.addEventListener("error", () =>
+      ctx.toast(
+        "Не удалось воспроизвести кружок: формат не поддерживается браузером.",
+        "error",
+      ),
+    );
+
+    return h("div", { class: "chat-video-note-wrap" }, ring, stage);
+  }
+
+  function audioNode(attachment: ChatAttachment): HTMLElement {
+    const audio = h("audio", {
+      src: attachment.url,
+      preload: "metadata",
+    });
+    registerMedia(audio);
+
+    const phase = (attachment.id % 11) * 0.7;
+    const bars = Array.from({ length: 44 }, (_, index) => {
+      const wave =
+        Math.sin((index + phase) * 0.55) * 0.5 +
+        Math.sin((index + phase) * 1.7) * 0.3 +
+        Math.sin((index + phase) * 0.13) * 0.2;
+      const height = Math.round(8 + Math.abs(wave) * 20);
+      return h("span", {
+        class: "chat-audio-bar",
+        style: `height:${height}px`,
+      });
+    });
+
+    const knownDuration = (attachment.duration_ms ?? 0) / 1000;
+    const mediaDuration = (): number =>
+      Number.isFinite(audio.duration) ? audio.duration : knownDuration;
+
+    const playButton = h("button", {
+      class: "chat-audio-play",
+      type: "button",
+      "aria-label": "Воспроизвести",
+      html: icons.play,
+    });
+    const currentLabel = h("span", { class: "chat-audio-time" }, "00:00");
+    const totalLabel = h(
+      "span",
+      { class: "chat-audio-total" },
+      formatClock(knownDuration),
+    );
+    const wave = h("div", { class: "chat-audio-wave" }, ...bars);
+
+    const paint = (): void => {
+      const duration = mediaDuration();
+      const ratio = duration > 0 ? Math.min(1, audio.currentTime / duration) : 0;
+      const played = Math.round(ratio * bars.length);
+      bars.forEach((bar, index) =>
+        bar.classList.toggle("played", index < played),
+      );
+      currentLabel.textContent = formatClock(audio.currentTime);
+    };
+    const sync = (): void => {
+      playButton.innerHTML = audio.paused ? icons.play : icons.pause;
+      playButton.setAttribute(
+        "aria-label",
+        audio.paused ? "Воспроизвести" : "Пауза",
+      );
+    };
+
+    const stop = (): void => audio.pause();
+    playButton.addEventListener("click", () => {
+      if (audio.paused) {
+        void audio.play().catch(() => undefined);
+      } else {
+        audio.pause();
+      }
+    });
+    wave.addEventListener("click", (event) => {
+      const duration = mediaDuration();
+      if (!duration) return;
+      const rect = wave.getBoundingClientRect();
+      const ratio = Math.min(
+        1,
+        Math.max(0, (event.clientX - rect.left) / rect.width),
+      );
+      audio.currentTime = ratio * duration;
+      paint();
+    });
+    audio.addEventListener("loadedmetadata", () => {
+      totalLabel.textContent = formatClock(mediaDuration());
+      paint();
+    });
+    audio.addEventListener("timeupdate", paint);
+    audio.addEventListener("play", () => {
+      activateMedia(stop);
+      sync();
+    });
+    audio.addEventListener("pause", () => {
+      if (activeMediaStop === stop) activeMediaStop = null;
+      sync();
+    });
+    audio.addEventListener("ended", () => {
+      audio.currentTime = 0;
+      paint();
+      sync();
+    });
+    audio.addEventListener("error", () =>
+      ctx.toast("Не удалось воспроизвести голосовое сообщение.", "error"),
+    );
+
+    return h(
+      "div",
+      { class: "chat-audio" },
+      playButton,
+      h(
+        "div",
+        { class: "chat-audio-main" },
+        wave,
+        h("div", { class: "chat-audio-meta" }, currentLabel, totalLabel),
+      ),
+      audio,
+    );
+  }
+
   function attachmentNode(message: ChatMessage): HTMLElement | null {
     const attachment = message.attachment;
     if (!attachment) return null;
@@ -644,30 +886,10 @@ export function renderChats(ctx: AppContext): HTMLElement {
       });
     }
     if (attachment.kind === "audio") {
-      return h("audio", {
-        class: "chat-audio",
-        src: attachment.url,
-        controls: true,
-        preload: "metadata",
-      });
+      return audioNode(attachment);
     }
     if (attachment.kind === "video_note") {
-      return h(
-        "div",
-        { class: "chat-video-note-wrap" },
-        h("video", {
-          class: "chat-video-note",
-          src: attachment.url,
-          controls: true,
-          preload: "metadata",
-          playsInline: true,
-          onerror: () =>
-            ctx.toast(
-              "Не удалось воспроизвести кружок: формат не поддерживается браузером.",
-              "error",
-            ),
-        }),
-      );
+      return videoNoteNode(attachment);
     }
     return null;
   }
@@ -1145,6 +1367,7 @@ export function renderChats(ctx: AppContext): HTMLElement {
     window.clearInterval(listTimer);
     listTimer = window.setInterval(() => {
       if (!root.isConnected) {
+        stopAllMedia();
         window.clearInterval(listTimer);
         return;
       }
@@ -1210,6 +1433,7 @@ export function renderChats(ctx: AppContext): HTMLElement {
 
   function closeChat(resetSelection = true): void {
     if (recorder) cancelRecording();
+    stopAllMedia();
     if (resetSelection) selectedChatId = null;
     window.clearInterval(messageTimer);
     layout.classList.remove("chat-open");
@@ -1248,6 +1472,7 @@ export function renderChats(ctx: AppContext): HTMLElement {
     file: File,
     kind = "",
     viewOnce = false,
+    durationMs?: number,
   ): Promise<void> {
     if (selectedChatId === null || sending) return;
     sending = true;
@@ -1268,6 +1493,7 @@ export function renderChats(ctx: AppContext): HTMLElement {
         caption,
         kind,
         viewOnce,
+        durationMs,
       );
       textarea.value = "";
       autoGrow();
@@ -1379,6 +1605,7 @@ export function renderChats(ctx: AppContext): HTMLElement {
   let unsubscribe = (): void => {};
   unsubscribe = onChatEvent((event) => {
     if (!root.isConnected) {
+      stopAllMedia();
       unsubscribe();
       return;
     }

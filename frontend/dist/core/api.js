@@ -213,7 +213,7 @@ export const api = {
         markRead(conversationId) {
             return request(`/api/chats/conversations/${conversationId}/read`, { method: "POST" });
         },
-        sendMedia(conversationId, file, text = "", kind = "", viewOnce = false) {
+        sendMedia(conversationId, file, text = "", kind = "", viewOnce = false, durationMs) {
             const form = new FormData();
             form.append("file", file);
             if (text)
@@ -222,6 +222,9 @@ export const api = {
                 form.append("kind", kind);
             if (viewOnce)
                 form.append("view_once", "true");
+            if (durationMs !== undefined) {
+                form.append("duration_ms", String(Math.round(durationMs)));
+            }
             return request(`/api/chats/conversations/${conversationId}/media`, { method: "POST", body: form });
         },
         removeMessage(messageId, scope) {

@@ -177,6 +177,7 @@ class ChatAttachmentOut(BaseModel):
     size_bytes: int
     url: str
     view_once: bool = False
+    duration_ms: int | None = None
 
 
 class ChatMessageOut(BaseModel):

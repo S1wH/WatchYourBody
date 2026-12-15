@@ -58,6 +58,7 @@ def _attachment(row: dict) -> ChatAttachmentOut | None:
         size_bytes=row.get("attachment_size") or 0,
         url=f"/api/chats/media/{row['attachment_id']}",
         view_once=bool(row.get("attachment_view_once")),
+        duration_ms=row.get("attachment_duration_ms"),
     )
 
 
@@ -215,10 +216,13 @@ async def send_media(
     text: str | None = Form(None),
     kind: str | None = Form(None),
     view_once: bool = Form(False),
+    duration_ms: int | None = Form(None),
     user: dict = Depends(get_current_user),
 ) -> dict:
     if kind not in {None, "", "video_note"}:
         raise HTTPException(status_code=400, detail="Неизвестный тип вложения")
+    if duration_ms is not None and (duration_ms < 0 or duration_ms > 24 * 3600 * 1000):
+        raise HTTPException(status_code=400, detail="Некорректная длительность")
     mime = (file.content_type or "").split(";", 1)[0].strip().lower()
     if view_once and not mime.startswith("image/"):
         raise HTTPException(
@@ -260,6 +264,7 @@ async def send_media(
             height=saved["height"],
             stored_name=saved["stored_name"],
             view_once=view_once,
+            duration_ms=duration_ms,
         )
     except chat_media.MediaError as exc:
         if saved is not None:

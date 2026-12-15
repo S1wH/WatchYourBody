@@ -105,6 +105,7 @@ export interface ChatAttachment {
   size_bytes: number;
   url: string;
   view_once?: boolean;
+  duration_ms?: number | null;
 }
 
 export interface ChatMessage {

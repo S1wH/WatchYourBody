@@ -289,12 +289,16 @@ export const api = {
       text = "",
       kind = "",
       viewOnce = false,
+      durationMs?: number,
     ): Promise<ChatMessage> {
       const form = new FormData();
       form.append("file", file);
       if (text) form.append("text", text);
       if (kind) form.append("kind", kind);
       if (viewOnce) form.append("view_once", "true");
+      if (durationMs !== undefined) {
+        form.append("duration_ms", String(Math.round(durationMs)));
+      }
       return request<ChatMessage>(
         `/api/chats/conversations/${conversationId}/media`,
         { method: "POST", body: form },
