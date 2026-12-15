@@ -438,11 +438,18 @@ export function renderChats(ctx: AppContext): HTMLElement {
           Math.floor(seconds / 60),
         ).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
       }, 250);
-    } catch {
-      ctx.toast(
-        "Нет доступа к камере или микрофону. Нужен HTTPS и разрешение браузера.",
-        "error",
-      );
+    } catch (error) {
+      const name = error instanceof DOMException ? error.name : "";
+      const message = !window.isSecureContext
+        ? "Запись работает только по HTTPS или на localhost."
+        : name === "NotAllowedError"
+          ? "Браузер запретил доступ к камере или микрофону. Разрешите его в настройках сайта."
+          : name === "NotFoundError"
+            ? "Камера или микрофон не найдены."
+            : name === "NotReadableError"
+              ? "Камера или микрофон заняты другим приложением."
+              : "Не удалось начать запись. Проверьте разрешения браузера.";
+      ctx.toast(message, "error");
     }
   }
 

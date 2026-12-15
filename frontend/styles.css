@@ -3957,9 +3957,16 @@ body.chat-page .main {
 
 body.chat-page #view {
   flex: 1;
+  width: 100%;
   min-height: 0;
   max-width: none;
   overflow: hidden;
+}
+
+body.chat-page .view.chat-view,
+body.chat-page .chat-layout {
+  width: 100%;
+  max-width: none;
 }
 
 body.chat-page .view.chat-view {
