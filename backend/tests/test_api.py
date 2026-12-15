@@ -463,6 +463,95 @@ def test_chat_flow(client: TestClient) -> None:
     )
 
 
+def test_chat_message_deletion_and_view_once(client: TestClient) -> None:
+    alice = register_and_login(client, "del-alice@example.com", "Alice")
+    bob_client = TestClient(app)
+    bob = register_and_login(bob_client, "del-bob@example.com", "Bob")
+
+    bob_client.post("/api/friends/requests", json={"query": alice["friend_code"]})
+    request_id = client.get("/api/friends/requests").json()["incoming"][0][
+        "request_id"
+    ]
+    client.post(f"/api/friends/requests/{request_id}/accept")
+    conversation = client.post(
+        "/api/chats/conversations", json={"friend_id": bob["id"]}
+    ).json()
+    chat_url = f"/api/chats/conversations/{conversation['id']}/messages"
+
+    sent = client.post(chat_url, json={"text": "Удалю у всех"}).json()
+
+    # Delete for me: hidden only for Bob.
+    assert (
+        bob_client.delete(f"/api/chats/messages/{sent['id']}?scope=me").status_code
+        == 204
+    )
+    bob_messages = bob_client.get(chat_url).json()["messages"]
+    assert all(item["id"] != sent["id"] for item in bob_messages)
+    alice_messages = client.get(chat_url).json()["messages"]
+    assert any(item["id"] == sent["id"] for item in alice_messages)
+    # Only the sender may delete for everyone.
+    assert (
+        bob_client.delete(f"/api/chats/messages/{sent['id']}?scope=all").status_code
+        == 403
+    )
+    assert (
+        client.delete(f"/api/chats/messages/{sent['id']}?scope=all").status_code
+        == 204
+    )
+    assert all(
+        item["id"] != sent["id"]
+        for item in client.get(chat_url).json()["messages"]
+    )
+    assert all(
+        item["id"] != sent["id"]
+        for item in bob_client.get(chat_url).json()["messages"]
+    )
+
+    # One-time image: sender can look as many times as they want, recipient once.
+    image_buffer = io.BytesIO()
+    Image.new("RGB", (40, 30), (90, 120, 200)).save(image_buffer, format="PNG")
+    once = client.post(
+        f"/api/chats/conversations/{conversation['id']}/media",
+        data={"view_once": "true"},
+        files={"file": ("once.png", image_buffer.getvalue(), "image/png")},
+    )
+    assert once.status_code == 201, once.text
+    message = once.json()
+    attachment = message["attachment"]
+    assert attachment["view_once"] is True
+
+    assert client.get(attachment["url"]).status_code == 200
+    assert client.get(attachment["url"]).status_code == 200
+    opened = bob_client.get(attachment["url"])
+    assert opened.status_code == 200
+    assert opened.headers["cache-control"] == "no-store"
+    assert bob_client.get(attachment["url"]).status_code == 410
+
+    assert bob_client.post(f"{attachment['url']}/consume").status_code == 204
+    assert bob_client.get(attachment["url"]).status_code == 404
+    assert all(
+        item["id"] != message["id"]
+        for item in client.get(chat_url).json()["messages"]
+    )
+    assert all(
+        item["id"] != message["id"]
+        for item in bob_client.get(chat_url).json()["messages"]
+    )
+
+    not_image = client.post(
+        f"/api/chats/conversations/{conversation['id']}/media",
+        data={"view_once": "true"},
+        files={
+            "file": (
+                "clip.mp4",
+                b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 32,
+                "video/mp4",
+            )
+        },
+    )
+    assert not_image.status_code == 400
+
+
 def test_chat_websocket_delivers_message(client: TestClient) -> None:
     alice = register_and_login(client, "ws-alice@example.com", "Alice")
     bob_client = TestClient(app)

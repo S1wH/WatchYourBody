@@ -6,7 +6,14 @@ export interface ChatMessageEvent {
   message: Omit<ChatMessage, "mine">;
 }
 
-export type ChatEvent = ChatMessageEvent;
+export interface ChatMessageDeletedEvent {
+  type: "message_deleted";
+  conversation_id: number;
+  message_id: number;
+  scope: "me" | "all";
+}
+
+export type ChatEvent = ChatMessageEvent | ChatMessageDeletedEvent;
 
 type Handler = (event: ChatEvent) => void;
 
@@ -62,7 +69,7 @@ function open(): void {
   socket.addEventListener("message", (event) => {
     try {
       const data = JSON.parse(String(event.data)) as ChatEvent;
-      if (data.type === "message") {
+      if (data.type === "message" || data.type === "message_deleted") {
         handlers.forEach((handler) => handler(data));
       }
     } catch {

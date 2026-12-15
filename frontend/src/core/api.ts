@@ -288,15 +288,31 @@ export const api = {
       file: File,
       text = "",
       kind = "",
+      viewOnce = false,
     ): Promise<ChatMessage> {
       const form = new FormData();
       form.append("file", file);
       if (text) form.append("text", text);
       if (kind) form.append("kind", kind);
+      if (viewOnce) form.append("view_once", "true");
       return request<ChatMessage>(
         `/api/chats/conversations/${conversationId}/media`,
         { method: "POST", body: form },
       );
+    },
+    removeMessage(
+      messageId: number,
+      scope: "me" | "all",
+    ): Promise<void> {
+      return request<void>(
+        `/api/chats/messages/${messageId}?scope=${scope}`,
+        { method: "DELETE" },
+      );
+    },
+    consumeViewOnce(attachmentId: number): Promise<void> {
+      return request<void>(`/api/chats/media/${attachmentId}/consume`, {
+        method: "POST",
+      });
     },
   },
 

@@ -339,7 +339,7 @@ async function boot() {
     }
     onChatEvent((event) => {
         void refreshChatBadge();
-        if (user && state.route !== "chats") {
+        if (event.type === "message" && user && state.route !== "chats") {
             toast(`Новое сообщение от ${event.message.sender_name}`, "success");
         }
     });

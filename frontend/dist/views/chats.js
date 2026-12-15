@@ -90,6 +90,19 @@ export function renderChats(ctx) {
         html: icons.attach,
         onclick: () => attachInput.click(),
     });
+    const viewOnceInput = h("input", {
+        type: "file",
+        accept: "image/*",
+        class: "sr-only",
+    });
+    const viewOnceButton = h("button", {
+        class: "icon-btn",
+        type: "button",
+        "aria-label": "Отправить одноразовое фото",
+        title: "Одноразовое фото",
+        html: icons.viewOnce,
+        onclick: () => viewOnceInput.click(),
+    });
     const emojiButton = h("button", {
         class: "icon-btn",
         type: "button",
@@ -138,7 +151,7 @@ export function renderChats(ctx) {
         type: "button",
         onclick: () => cancelRecording(),
     }, "Отмена")));
-    const composerRow = h("div", { class: "chat-composer-row" }, emojiButton, attachButton, recordButton, attachInput, textarea, sendButton);
+    const composerRow = h("div", { class: "chat-composer-row" }, emojiButton, attachButton, viewOnceButton, recordButton, attachInput, viewOnceInput, textarea, sendButton);
     composer.append(picker, recordPanel, composerRow);
     function insertEmoji(emoji) {
         const start = textarea.selectionStart ?? textarea.value.length;
@@ -383,6 +396,12 @@ export function renderChats(ctx) {
         if (file)
             void sendMedia(file);
     });
+    viewOnceInput.addEventListener("change", () => {
+        const file = viewOnceInput.files?.[0];
+        viewOnceInput.value = "";
+        if (file)
+            void sendMedia(file, "", true);
+    });
     const closePicker = (event) => {
         if (!root.isConnected) {
             document.removeEventListener("click", closePicker);
@@ -403,12 +422,30 @@ export function renderChats(ctx) {
         messagesBox.scrollTop = messagesBox.scrollHeight;
     }
     function messageBubble(message) {
-        return h("div", { class: `chat-message ${message.mine ? "mine" : "theirs"}` }, !message.mine ? h("span", { class: "chat-sender" }, message.sender_name) : null, message.attachment ? attachmentNode(message.attachment) : null, message.text ? h("p", { class: "chat-text" }, message.text) : null, h("span", { class: "chat-time" }, formatTime(message.created_at)));
+        return h("div", {
+            class: `chat-message ${message.mine ? "mine" : "theirs"}`,
+            dataset: { messageId: String(message.id) },
+        }, !message.mine ? h("span", { class: "chat-sender" }, message.sender_name) : null, message.attachment ? attachmentNode(message) : null, message.text ? h("p", { class: "chat-text" }, message.text) : null, h("span", { class: "chat-meta" }, h("span", { class: "chat-time" }, formatTime(message.created_at)), h("button", {
+            class: "chat-message-menu",
+            type: "button",
+            "aria-label": "Действия с сообщением",
+            html: icons.more,
+            onclick: () => openMessageActions(message),
+        })));
     }
-    function attachmentNode(attachment) {
+    function attachmentNode(message) {
+        const attachment = message.attachment;
         if (!attachment)
             return null;
         if (attachment.kind === "image") {
+            if (attachment.view_once) {
+                return h("button", {
+                    class: "chat-view-once",
+                    type: "button",
+                    "aria-label": "Открыть одноразовое фото",
+                    onclick: () => openViewOnce(attachment, message.mine),
+                }, h("span", { class: "chat-view-once-blur" }), h("span", { class: "chat-view-once-label" }, h("span", { class: "btn-icon", html: icons.viewOnce }), "Открыть один раз"));
+            }
             return h("a", {
                 class: "chat-media-link",
                 href: attachment.url,
@@ -452,6 +489,79 @@ export function renderChats(ctx) {
             }));
         }
         return null;
+    }
+    function openMessageActions(message) {
+        const dialog = h("dialog", { class: "chat-dialog message-actions" });
+        const close = () => dialog.close();
+        const action = (label, scope, danger = false) => h("button", {
+            class: `btn${danger ? " btn-danger" : ""}`,
+            type: "button",
+            onclick: () => {
+                close();
+                void deleteMessage(message, scope);
+            },
+        }, label);
+        dialog.append(h("div", { class: "chat-dialog-body" }, h("div", { class: "chat-dialog-head" }, h("h2", null, "Сообщение"), h("button", {
+            class: "icon-btn",
+            type: "button",
+            "aria-label": "Закрыть",
+            html: icons.close,
+            onclick: close,
+        })), action("Удалить у себя", "me"), message.mine ? action("Удалить у всех", "all", true) : null, h("button", { class: "btn btn-ghost", type: "button", onclick: close }, "Отмена")));
+        dialog.addEventListener("close", () => dialog.remove(), { once: true });
+        document.body.append(dialog);
+        dialog.showModal();
+    }
+    async function deleteMessage(message, scope) {
+        try {
+            await api.chats.removeMessage(message.id, scope);
+            messages = messages.filter((item) => item.id !== message.id);
+            renderAllMessages(false, true);
+            await refreshConversations(true);
+        }
+        catch (error) {
+            ctx.toast(error instanceof Error ? error.message : "Не удалось удалить сообщение", "error");
+        }
+    }
+    function openViewOnce(attachment, mine) {
+        const dialog = h("dialog", { class: "view-once-dialog" });
+        const image = h("img", {
+            class: "view-once-image",
+            src: attachment.url,
+            alt: "Одноразовое фото",
+        });
+        dialog.append(h("div", { class: "view-once-body" }, h("button", {
+            class: "view-once-close",
+            type: "button",
+            "aria-label": "Закрыть",
+            html: icons.close,
+            onclick: () => dialog.close(),
+        }), image, h("p", { class: "view-once-hint" }, mine
+            ? "Это ваше одноразовое фото"
+            : "Закроете окно — фото исчезнет у всех")));
+        image.addEventListener("error", () => {
+            ctx.toast("Фото уже просмотрено или недоступно", "error");
+            dialog.close();
+        });
+        dialog.addEventListener("click", (event) => {
+            if (event.target === dialog)
+                dialog.close();
+        });
+        dialog.addEventListener("close", () => {
+            dialog.remove();
+            if (mine)
+                return;
+            void api.chats
+                .consumeViewOnce(attachment.id)
+                .catch(() => ctx.toast("Не удалось завершить просмотр фото", "error"))
+                .finally(() => {
+                messages = messages.filter((item) => item.attachment?.id !== attachment.id);
+                renderAllMessages(false, true);
+                void refreshConversations(true);
+            });
+        }, { once: true });
+        document.body.append(dialog);
+        dialog.showModal();
     }
     function messageNodes(message, previous) {
         const nodes = [];
@@ -751,7 +861,7 @@ export function renderChats(ctx) {
             sendButton.disabled = false;
         }
     }
-    async function sendMedia(file, kind = "") {
+    async function sendMedia(file, kind = "", viewOnce = false) {
         if (selectedChatId === null || sending)
             return;
         sending = true;
@@ -761,7 +871,7 @@ export function renderChats(ctx) {
         scrollToBottom();
         try {
             const caption = textarea.value.trim();
-            const message = await api.chats.sendMedia(selectedChatId, file, caption, kind);
+            const message = await api.chats.sendMedia(selectedChatId, file, caption, kind, viewOnce);
             textarea.value = "";
             autoGrow();
             placeholder.remove();
@@ -836,6 +946,14 @@ export function renderChats(ctx) {
     unsubscribe = onChatEvent((event) => {
         if (!root.isConnected) {
             unsubscribe();
+            return;
+        }
+        if (event.type === "message_deleted") {
+            if (event.conversation_id === selectedChatId) {
+                messages = messages.filter((item) => item.id !== event.message_id);
+                renderAllMessages(false, true);
+            }
+            void refreshConversations(true);
             return;
         }
         const message = {

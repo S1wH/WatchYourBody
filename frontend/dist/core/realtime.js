@@ -48,7 +48,7 @@ function open() {
     socket.addEventListener("message", (event) => {
         try {
             const data = JSON.parse(String(event.data));
-            if (data.type === "message") {
+            if (data.type === "message" || data.type === "message_deleted") {
                 handlers.forEach((handler) => handler(data));
             }
         }

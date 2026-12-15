@@ -104,6 +104,7 @@ export interface ChatAttachment {
   height: number | null;
   size_bytes: number;
   url: string;
+  view_once?: boolean;
 }
 
 export interface ChatMessage {

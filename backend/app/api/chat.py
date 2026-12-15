@@ -57,6 +57,7 @@ def _attachment(row: dict) -> ChatAttachmentOut | None:
         height=row.get("attachment_height"),
         size_bytes=row.get("attachment_size") or 0,
         url=f"/api/chats/media/{row['attachment_id']}",
+        view_once=bool(row.get("attachment_view_once")),
     )
 
 
@@ -96,9 +97,13 @@ def _preview(row: dict | None) -> str | None:
         return text[:80]
     kind = row.get("attachment_kind")
     if kind == "image":
-        return "Фото"
+        return "Одноразовое фото" if row.get("attachment_view_once") else "Фото"
     if kind == "video":
         return "Видео"
+    if kind == "video_note":
+        return "Кружок"
+    if kind == "audio":
+        return "Голосовое"
     return None
 
 
@@ -106,7 +111,7 @@ def _conversation_summary(conversation: dict, user_id: int) -> dict:
     peer = db.get_user_by_id(_peer_id(conversation, user_id))
     if peer is None:
         raise HTTPException(status_code=404, detail="Пользователь не найден")
-    last = db.last_chat_message(conversation["id"])
+    last = db.last_chat_message(conversation["id"], user_id)
     return {
         "id": conversation["id"],
         "peer": {
@@ -156,6 +161,7 @@ def messages(
     _conversation_or_404(conversation_id, user["id"])
     rows, has_more = db.list_chat_messages(
         conversation_id,
+        user["id"],
         before_id=before_id,
         limit=min(max(limit, 1), 100),
     )
@@ -208,10 +214,17 @@ async def send_media(
     file: UploadFile = File(...),
     text: str | None = Form(None),
     kind: str | None = Form(None),
+    view_once: bool = Form(False),
     user: dict = Depends(get_current_user),
 ) -> dict:
     if kind not in {None, "", "video_note"}:
         raise HTTPException(status_code=400, detail="Неизвестный тип вложения")
+    mime = (file.content_type or "").split(";", 1)[0].strip().lower()
+    if view_once and not mime.startswith("image/"):
+        raise HTTPException(
+            status_code=400,
+            detail="Одноразово можно отправить только фото",
+        )
     check_rate_limit(f"chat-media:{user['id']}", 12, 60)
     conversation = _conversation_or_404(conversation_id, user["id"])
 
@@ -246,6 +259,7 @@ async def send_media(
             width=saved["width"],
             height=saved["height"],
             stored_name=saved["stored_name"],
+            view_once=view_once,
         )
     except chat_media.MediaError as exc:
         if saved is not None:
@@ -265,6 +279,58 @@ async def send_media(
     output = _message(full, user["id"])
     await _publish_message(output, conversation, user["id"])
     return output
+
+
+@router.delete("/messages/{message_id}", status_code=204)
+async def delete_message(
+    message_id: int,
+    scope: str = "me",
+    user: dict = Depends(get_current_user),
+) -> Response:
+    row = db.get_chat_message(message_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Сообщение не найдено")
+    conversation = _conversation_or_404(row["conversation_id"], user["id"])
+
+    if scope == "me":
+        db.hide_chat_message(message_id, user["id"])
+        await publish_chat_event(
+            [user["id"]],
+            {
+                "type": "message_deleted",
+                "conversation_id": conversation["id"],
+                "message_id": message_id,
+                "scope": "me",
+            },
+        )
+        return Response(status_code=204)
+
+    if scope != "all":
+        raise HTTPException(status_code=400, detail="scope: me или all")
+    if row["sender_id"] != user["id"]:
+        raise HTTPException(
+            status_code=403,
+            detail="Удалить у всех можно только своё сообщение",
+        )
+
+    attachment = (
+        db.get_chat_attachment(row["attachment_id"])
+        if row.get("attachment_id")
+        else None
+    )
+    db.delete_chat_message(message_id)
+    if attachment is not None:
+        chat_media.delete_media(attachment["stored_name"])
+    await publish_chat_event(
+        [user["id"], _peer_id(conversation, user["id"])],
+        {
+            "type": "message_deleted",
+            "conversation_id": conversation["id"],
+            "message_id": message_id,
+            "scope": "all",
+        },
+    )
+    return Response(status_code=204)
 
 
 @router.websocket("/ws")
@@ -304,14 +370,61 @@ def media(attachment_id: int, user: dict = Depends(get_current_user)):
         is None
     ):
         raise HTTPException(status_code=404, detail="Файл не найден")
+
+    view_once = bool(attachment.get("view_once"))
     try:
         path = chat_media.media_path(attachment["stored_name"])
     except chat_media.MediaError as exc:
         raise HTTPException(status_code=404, detail="Файл не найден") from exc
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Файл не найден")
+
+    if view_once and attachment["sender_id"] != user["id"]:
+        if attachment.get("viewed_at") or not db.claim_view_once(
+            attachment_id, user["id"]
+        ):
+            raise HTTPException(status_code=410, detail="Фото уже просмотрено")
+
     return FileResponse(
         path,
         media_type=attachment["mime"],
-        headers={"Cache-Control": "private, max-age=3600"},
+        headers={
+            "Cache-Control": "no-store"
+            if view_once
+            else "private, max-age=3600"
+        },
     )
+
+
+@router.post("/media/{attachment_id}/consume", status_code=204)
+async def consume_view_once(
+    attachment_id: int,
+    user: dict = Depends(get_current_user),
+) -> Response:
+    attachment = db.get_chat_attachment(attachment_id)
+    if attachment is None or (
+        db.conversation_for_user(attachment["conversation_id"], user["id"])
+        is None
+    ):
+        raise HTTPException(status_code=404, detail="Файл не найден")
+    if not attachment.get("view_once"):
+        raise HTTPException(status_code=400, detail="Это не одноразовое вложение")
+    if attachment["sender_id"] == user["id"]:
+        return Response(status_code=204)
+
+    db.delete_chat_message(attachment["message_id"])
+    chat_media.delete_media(attachment["stored_name"])
+    recipients = [user["id"]]
+    conversation = db.get_conversation(attachment["conversation_id"])
+    if conversation is not None:
+        recipients.append(_peer_id(conversation, user["id"]))
+    await publish_chat_event(
+        recipients,
+        {
+            "type": "message_deleted",
+            "conversation_id": attachment["conversation_id"],
+            "message_id": attachment["message_id"],
+            "scope": "all",
+        },
+    )
+    return Response(status_code=204)

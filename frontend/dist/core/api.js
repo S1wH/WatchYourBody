@@ -213,14 +213,24 @@ export const api = {
         markRead(conversationId) {
             return request(`/api/chats/conversations/${conversationId}/read`, { method: "POST" });
         },
-        sendMedia(conversationId, file, text = "", kind = "") {
+        sendMedia(conversationId, file, text = "", kind = "", viewOnce = false) {
             const form = new FormData();
             form.append("file", file);
             if (text)
                 form.append("text", text);
             if (kind)
                 form.append("kind", kind);
+            if (viewOnce)
+                form.append("view_once", "true");
             return request(`/api/chats/conversations/${conversationId}/media`, { method: "POST", body: form });
+        },
+        removeMessage(messageId, scope) {
+            return request(`/api/chats/messages/${messageId}?scope=${scope}`, { method: "DELETE" });
+        },
+        consumeViewOnce(attachmentId) {
+            return request(`/api/chats/media/${attachmentId}/consume`, {
+                method: "POST",
+            });
         },
     },
     friends: {

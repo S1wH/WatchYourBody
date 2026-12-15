@@ -112,10 +112,20 @@ CREATE TABLE IF NOT EXISTS chat_attachments (
     width         INTEGER,
     height        INTEGER,
     stored_name   TEXT NOT NULL,
+    view_once     INTEGER NOT NULL DEFAULT 0,
+    viewed_at     TEXT,
+    viewed_by     INTEGER,
     created_at    TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_chat_attachments_message
     ON chat_attachments (message_id);
+
+CREATE TABLE IF NOT EXISTS chat_message_hides (
+    message_id INTEGER NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    hidden_at  TEXT NOT NULL,
+    PRIMARY KEY (message_id, user_id)
+);
 
 CREATE TABLE IF NOT EXISTS friendships (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -268,6 +278,18 @@ def _migrate(conn: sqlite3.Connection) -> None:
             conn.execute("ALTER TABLE pdf_jobs ADD COLUMN source_filename TEXT")
         if "file_path" not in job_columns:
             conn.execute("ALTER TABLE pdf_jobs ADD COLUMN file_path TEXT")
+
+    attachment_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(chat_attachments)")
+    }
+    if "view_once" not in attachment_columns:
+        conn.execute(
+            "ALTER TABLE chat_attachments ADD COLUMN view_once INTEGER NOT NULL DEFAULT 0"
+        )
+    if "viewed_at" not in attachment_columns:
+        conn.execute("ALTER TABLE chat_attachments ADD COLUMN viewed_at TEXT")
+    if "viewed_by" not in attachment_columns:
+        conn.execute("ALTER TABLE chat_attachments ADD COLUMN viewed_by INTEGER")
 
 
 def init_db() -> None:
@@ -951,7 +973,8 @@ SELECT m.id, m.conversation_id, m.sender_id, m.text, m.created_at,
        u.display_name AS sender_name,
        a.id AS attachment_id, a.kind AS attachment_kind, a.mime AS attachment_mime,
        a.width AS attachment_width, a.height AS attachment_height,
-       a.size_bytes AS attachment_size
+       a.size_bytes AS attachment_size, a.view_once AS attachment_view_once,
+       a.viewed_at AS attachment_viewed_at
   FROM chat_messages m
   JOIN users u ON u.id = m.sender_id
   LEFT JOIN chat_attachments a ON a.message_id = m.id
@@ -1020,12 +1043,19 @@ def list_conversations_for_user(user_id: int) -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
-def last_chat_message(conversation_id: int) -> dict[str, Any] | None:
+def last_chat_message(conversation_id: int, user_id: int) -> dict[str, Any] | None:
     with connect() as conn:
         row = conn.execute(
             _MESSAGE_SELECT
-            + " WHERE m.conversation_id = ? ORDER BY m.id DESC LIMIT 1",
-            (conversation_id,),
+            + """
+             WHERE m.conversation_id = ?
+               AND NOT EXISTS (
+                   SELECT 1 FROM chat_message_hides h
+                    WHERE h.message_id = m.id AND h.user_id = ?
+               )
+             ORDER BY m.id DESC LIMIT 1
+            """,
+            (conversation_id, user_id),
         ).fetchone()
     return dict(row) if row else None
 
@@ -1038,13 +1068,17 @@ def unread_count(conversation_id: int, user_id: int) -> int:
               FROM chat_messages m
              WHERE m.conversation_id = ?
                AND m.sender_id <> ?
+               AND NOT EXISTS (
+                   SELECT 1 FROM chat_message_hides h
+                    WHERE h.message_id = m.id AND h.user_id = ?
+               )
                AND m.created_at > COALESCE(
                    (SELECT last_read_at FROM conversation_reads r
                      WHERE r.conversation_id = ? AND r.user_id = ?),
                    ''
                )
             """,
-            (conversation_id, user_id, conversation_id, user_id),
+            (conversation_id, user_id, user_id, conversation_id, user_id),
         ).fetchone()
     return int(row["n"]) if row else 0
 
@@ -1086,20 +1120,31 @@ def create_chat_message(
 
 
 def list_chat_messages(
-    conversation_id: int, before_id: int | None = None, limit: int = 30
+    conversation_id: int,
+    user_id: int,
+    before_id: int | None = None,
+    limit: int = 30,
 ) -> tuple[list[dict[str, Any]], bool]:
+    base = (
+        _MESSAGE_SELECT
+        + """
+         WHERE m.conversation_id = ?
+           AND NOT EXISTS (
+               SELECT 1 FROM chat_message_hides h
+                WHERE h.message_id = m.id AND h.user_id = ?
+           )
+        """
+    )
     with connect() as conn:
         if before_id is None:
             rows = conn.execute(
-                _MESSAGE_SELECT
-                + " WHERE m.conversation_id = ? ORDER BY m.id DESC LIMIT ?",
-                (conversation_id, limit + 1),
+                base + " ORDER BY m.id DESC LIMIT ?",
+                (conversation_id, user_id, limit + 1),
             ).fetchall()
         else:
             rows = conn.execute(
-                _MESSAGE_SELECT
-                + " WHERE m.conversation_id = ? AND m.id < ? ORDER BY m.id DESC LIMIT ?",
-                (conversation_id, before_id, limit + 1),
+                base + " AND m.id < ? ORDER BY m.id DESC LIMIT ?",
+                (conversation_id, user_id, before_id, limit + 1),
             ).fetchall()
     has_more = len(rows) > limit
     selected = list(rows[:limit])
@@ -1118,14 +1163,15 @@ def add_chat_attachment(
     width: int | None,
     height: int | None,
     stored_name: str,
+    view_once: bool = False,
 ) -> dict[str, Any]:
     with connect() as conn:
         cursor = conn.execute(
             """
             INSERT INTO chat_attachments
                 (message_id, uploader_id, kind, mime, original_name, size_bytes,
-                 width, height, stored_name, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 width, height, stored_name, view_once, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 message_id,
@@ -1137,6 +1183,7 @@ def add_chat_attachment(
                 width,
                 height,
                 stored_name,
+                1 if view_once else 0,
                 _now(),
             ),
         )
@@ -1172,3 +1219,29 @@ def get_chat_message(message_id: int) -> dict[str, Any] | None:
 def delete_chat_message(message_id: int) -> None:
     with connect() as conn:
         conn.execute("DELETE FROM chat_messages WHERE id = ?", (message_id,))
+
+
+def hide_chat_message(message_id: int, user_id: int) -> None:
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO chat_message_hides (message_id, user_id, hidden_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(message_id, user_id) DO NOTHING
+            """,
+            (message_id, user_id, _now()),
+        )
+
+
+def claim_view_once(attachment_id: int, viewer_id: int) -> bool:
+    """Atomically mark a one-time attachment as opened. False if already used."""
+    with connect() as conn:
+        cursor = conn.execute(
+            """
+            UPDATE chat_attachments
+               SET viewed_at = ?, viewed_by = ?
+             WHERE id = ? AND view_once = 1 AND viewed_at IS NULL
+            """,
+            (_now(), viewer_id, attachment_id),
+        )
+        return cursor.rowcount > 0
