@@ -4578,11 +4578,17 @@ body.chat-page .chat-layout {
   height: 15px;
 }
 
-.record-button {
+.record-button,
+.record-button * {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+}
+
+.record-button svg {
+  pointer-events: none;
 }
 
 .record-button.video-note-mode {
@@ -4612,6 +4618,14 @@ body.chat-page .chat-layout {
 
 .chat-recording.will-cancel {
   border-color: var(--danger);
+}
+
+.chat-recording.locked {
+  border-color: var(--accent);
+}
+
+.record-send[hidden] {
+  display: none;
 }
 
 .record-stage {
@@ -4693,7 +4707,9 @@ body.chat-page .chat-layout {
 
 .record-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 10px;
 }
 

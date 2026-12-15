@@ -149,6 +149,8 @@ export function renderChats(ctx) {
         onpointerup: (event) => endHold(event),
         onpointercancel: () => abortHold(),
         oncontextmenu: (event) => event.preventDefault(),
+        onselectstart: (event) => event.preventDefault(),
+        ondragstart: (event) => event.preventDefault(),
     });
     const recordTimerLabel = h("span", { class: "record-timer" }, "00:00");
     const recordHint = h("span", { class: "record-hint" }, "Отпустите, чтобы отправить");
@@ -165,7 +167,16 @@ export function renderChats(ctx) {
         hidden: true,
     });
     const recordStage = h("div", { class: "record-stage" }, recordPreview, recordMic, h("div", { class: "record-stage-overlay" }, h("span", { class: "record-dot" }), recordTimerLabel));
-    const recordPanel = h("div", { class: "chat-recording", hidden: true }, recordStage, h("div", { class: "record-controls" }, recordHint, h("button", {
+    const recordSendButton = h("button", {
+        class: "btn btn-small btn-primary record-send",
+        type: "button",
+        hidden: true,
+        onclick: () => {
+            if (recordingLocked)
+                stopRecording();
+        },
+    }, "Отправить");
+    const recordPanel = h("div", { class: "chat-recording", hidden: true }, recordStage, h("div", { class: "record-controls" }, recordHint, recordSendButton, h("button", {
         class: "btn btn-small",
         type: "button",
         onclick: () => cancelRecording(),
@@ -201,6 +212,8 @@ export function renderChats(ctx) {
     let holdStart = null;
     let holdReleased = false;
     let cancelIntent = false;
+    let recordingLocked = false;
+    let pendingLock = false;
     function syncRecordButton() {
         recordButton.innerHTML =
             recordMode === "audio" ? icons.mic : icons.videoNote;
@@ -217,9 +230,12 @@ export function renderChats(ctx) {
             return;
         }
         event.preventDefault();
+        window.getSelection()?.removeAllRanges();
         holdStart = { x: event.clientX, y: event.clientY };
         holdReleased = false;
         cancelIntent = false;
+        recordingLocked = false;
+        pendingLock = false;
         try {
             recordButton.setPointerCapture(event.pointerId);
         }
@@ -233,14 +249,38 @@ export function renderChats(ctx) {
         }, 220);
     }
     function moveHold(event) {
-        if (!holdStart || !recorder)
+        if (!holdStart)
             return;
-        const distance = Math.hypot(event.clientX - holdStart.x, event.clientY - holdStart.y);
+        const dx = event.clientX - holdStart.x;
+        const dy = event.clientY - holdStart.y;
+        if (!recorder) {
+            if (dy < -70 && Math.abs(dx) < 80)
+                pendingLock = true;
+            return;
+        }
+        if (!recordingLocked && (pendingLock || (dy < -70 && Math.abs(dx) < 80))) {
+            lockRecording();
+            return;
+        }
+        if (recordingLocked)
+            return;
+        const distance = Math.hypot(dx, dy);
         cancelIntent = distance > 90;
         recordHint.textContent = cancelIntent
             ? "Отпустите, чтобы отменить"
-            : "Отпустите, чтобы отправить";
+            : "Отпустите: отправить, вверх: закрепить";
         recordPanel.classList.toggle("will-cancel", cancelIntent);
+    }
+    function lockRecording() {
+        if (recordingLocked)
+            return;
+        recordingLocked = true;
+        cancelIntent = false;
+        recordPanel.classList.remove("will-cancel");
+        recordPanel.classList.add("locked");
+        recordHint.textContent = "Запись закреплена";
+        recordSendButton.hidden = false;
+        navigator.vibrate?.(20);
     }
     function endHold(event) {
         holdReleased = true;
@@ -254,7 +294,10 @@ export function renderChats(ctx) {
         }
         if (!recorder)
             return;
-        if (cancelIntent) {
+        if (recordingLocked) {
+            // Hands-free: keep recording until «Отправить» or «Отмена».
+        }
+        else if (cancelIntent) {
             cancelRecording();
         }
         else {
@@ -271,7 +314,7 @@ export function renderChats(ctx) {
             window.clearTimeout(holdTimer);
             holdTimer = 0;
         }
-        if (recorder)
+        if (recorder && !recordingLocked)
             cancelRecording();
     }
     function supportedMime(kind) {
@@ -323,13 +366,17 @@ export function renderChats(ctx) {
             discardRecording = false;
             recordingStartedAt = Date.now();
             recordTimerLabel.textContent = "00:00";
-            recordHint.textContent = "Отпустите, чтобы отправить";
+            recordHint.textContent = "Отпустите: отправить, вверх: закрепить";
+            recordingLocked = false;
+            recordSendButton.hidden = true;
+            recordPanel.classList.remove("locked", "will-cancel");
             recordPanel.classList.toggle("video-note", kind === "video_note");
-            recordPanel.classList.remove("will-cancel");
             recordPreview.hidden = kind !== "video_note";
             recordMic.hidden = kind === "video_note";
             recordPreview.srcObject = kind === "video_note" ? stream : null;
             recordPanel.hidden = false;
+            if (pendingLock && !holdReleased)
+                lockRecording();
             mediaRecorder.addEventListener("dataavailable", (event) => {
                 if (event.data.size > 0)
                     recordingChunks.push(event.data);
@@ -386,8 +433,11 @@ export function renderChats(ctx) {
         recordingChunks = [];
         recordingKind = null;
         discardRecording = false;
+        recordingLocked = false;
+        pendingLock = false;
+        recordSendButton.hidden = true;
         recordPanel.hidden = true;
-        recordPanel.classList.remove("video-note", "will-cancel");
+        recordPanel.classList.remove("video-note", "will-cancel", "locked");
         if (discard || chunks.length === 0 || !kind)
             return;
         const blob = new Blob(chunks, { type: mime });
