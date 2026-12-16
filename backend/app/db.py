@@ -22,6 +22,10 @@ CREATE TABLE IF NOT EXISTS users (
     avatar_url              TEXT,
     sex                     TEXT,
     birth_date              TEXT,
+    partner_id              INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    goal_weight_kg          REAL,
+    goal_body_fat_pct       REAL,
+    goal_muscle_mass_kg     REAL,
     friend_code             TEXT NOT NULL UNIQUE,
     email_verified          INTEGER NOT NULL DEFAULT 0,
     verification_token_hash TEXT,
@@ -252,6 +256,14 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE users ADD COLUMN sex TEXT")
     if "birth_date" not in user_columns:
         conn.execute("ALTER TABLE users ADD COLUMN birth_date TEXT")
+    if "partner_id" not in user_columns:
+        conn.execute("ALTER TABLE users ADD COLUMN partner_id INTEGER")
+    if "goal_weight_kg" not in user_columns:
+        conn.execute("ALTER TABLE users ADD COLUMN goal_weight_kg REAL")
+    if "goal_body_fat_pct" not in user_columns:
+        conn.execute("ALTER TABLE users ADD COLUMN goal_body_fat_pct REAL")
+    if "goal_muscle_mass_kg" not in user_columns:
+        conn.execute("ALTER TABLE users ADD COLUMN goal_muscle_mass_kg REAL")
     if "is_admin" not in user_columns:
         conn.execute("ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0")
     if "password_reset_token_hash" not in user_columns:
@@ -428,6 +440,38 @@ def set_user_birth_date(user_id: int, birth_date: str | None) -> dict[str, Any]:
     with connect() as conn:
         conn.execute(
             "UPDATE users SET birth_date = ? WHERE id = ?", (birth_date, user_id)
+        )
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    assert row is not None
+    return dict(row)
+
+
+def set_user_partner(user_id: int, partner_id: int | None) -> dict[str, Any]:
+    with connect() as conn:
+        conn.execute(
+            "UPDATE users SET partner_id = ? WHERE id = ?", (partner_id, user_id)
+        )
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    assert row is not None
+    return dict(row)
+
+
+def set_user_goals(
+    user_id: int,
+    weight_kg: float | None,
+    body_fat_pct: float | None,
+    muscle_mass_kg: float | None,
+) -> dict[str, Any]:
+    with connect() as conn:
+        conn.execute(
+            """
+            UPDATE users
+               SET goal_weight_kg = ?,
+                   goal_body_fat_pct = ?,
+                   goal_muscle_mass_kg = ?
+             WHERE id = ?
+            """,
+            (weight_kg, body_fat_pct, muscle_mass_kg, user_id),
         )
         row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     assert row is not None

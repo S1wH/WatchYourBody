@@ -58,6 +58,10 @@ class UserOut(BaseModel):
     avatar_url: str | None
     sex: str | None = None
     birth_date: str | None = None
+    partner_id: int | None = None
+    goal_weight_kg: float | None = None
+    goal_body_fat_pct: float | None = None
+    goal_muscle_mass_kg: float | None = None
     friend_code: str
     has_password: bool
     email_verified: bool = True
@@ -69,6 +73,12 @@ class ProfileUpdateIn(BaseModel):
     sex: str | None = None
     birth_date: str | None = Field(default=None, max_length=10)
     current_password: str | None = Field(default=None, max_length=256)
+
+
+class GoalsIn(BaseModel):
+    weight_kg: float | None = Field(default=None, ge=20, le=500)
+    body_fat_pct: float | None = Field(default=None, ge=0, le=80)
+    muscle_mass_kg: float | None = Field(default=None, ge=0, le=300)
 
 
 class ProfileUpdateResult(BaseModel):
@@ -154,6 +164,10 @@ class FriendRequestsOut(BaseModel):
 
 class FriendRequestIn(BaseModel):
     query: str = Field(min_length=1, max_length=254)
+
+
+class PartnerIn(BaseModel):
+    friend_id: int | None = None
 
 
 class FriendRequestResult(BaseModel):

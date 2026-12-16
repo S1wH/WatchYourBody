@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from .. import db
-from ..core.auth import get_current_user
+from ..core.auth import get_current_user, public_user
 from ..core.rate_limit import check as check_rate_limit
 from .schemas import (
     FriendOut,
@@ -15,6 +15,8 @@ from .schemas import (
     FriendRequestIn,
     FriendRequestResult,
     FriendRequestsOut,
+    PartnerIn,
+    UserOut,
 )
 
 router = APIRouter(prefix="/friends", tags=["friends"])
@@ -89,6 +91,22 @@ def send_request(
             "avatar_url": target["avatar_url"],
         },
     }
+
+
+@router.put("/partner", response_model=UserOut)
+def set_partner(
+    payload: PartnerIn,
+    user: dict = Depends(get_current_user),
+) -> dict[str, Any]:
+    if payload.friend_id is not None:
+        if not db.are_friends(user["id"], payload.friend_id):
+            raise HTTPException(
+                status_code=403, detail="Парой можно выбрать только друга"
+            )
+        if db.get_user_by_id(payload.friend_id) is None:
+            raise HTTPException(status_code=404, detail="Пользователь не найден")
+    updated = db.set_user_partner(user["id"], payload.friend_id)
+    return public_user(updated)
 
 
 @router.post("/requests/{request_id}/accept", status_code=204)

@@ -41,6 +41,10 @@ export interface User {
   avatar_url: string | null;
   sex: Sex | null;
   birth_date: string | null;
+  partner_id: number | null;
+  goal_weight_kg: number | null;
+  goal_body_fat_pct: number | null;
+  goal_muscle_mass_kg: number | null;
   friend_code: string;
   has_password: boolean;
   email_verified: boolean;

@@ -108,8 +108,32 @@ Copy-Item .env.example .env
 | `REDIS_URL` | `redis://127.0.0.1:6379/0` | Брокер и backend Celery |
 | `CELERY_TASK_ALWAYS_EAGER` | `false` | Обрабатывать PDF синхронно, без Redis/воркера |
 | `WYB_UPLOAD_DIR` | `backend/data/uploads` | Временные PDF до обработки |
+| `WYB_BACKUP_DIR` | `<папка БД>/backups` | Куда складывать сжатые бэкапы SQLite |
+| `WYB_BACKUP_KEEP` | `7` | Сколько последних бэкапов хранить |
 | `CLAMAV_HOST` / `CLAMAV_PORT` | пусто / `3310` | Адрес clamd; пусто = проверка пропускается |
 | `CLAMAV_TIMEOUT` | `20` | Таймаут обращения к ClamAV |
+
+### Бэкапы
+
+Одна команда создаёт сжатый консистентный бэкап SQLite (безопасно при работающем приложении):
+
+```powershell
+python run.py backup
+python run.py backup --keep 14 --dir D:\backups\watchyourbody
+```
+
+- копия делается через SQLite online backup, проверяется `PRAGMA integrity_check` и сжимается gzip;
+- рядом с `*.db.gz` пишется JSON-манифест с SHA-256;
+- старые копии автоматически удаляются по `WYB_BACKUP_KEEP` (по умолчанию 7);
+- перед созданием проверяется свободное место; при нехватке сначала удаляются старые копии.
+
+Для ежедневного бэкапа на сервере достаточно cron/systemd-таймера, например:
+
+```bash
+17 4 * * * cd /opt/WatchYourBody && backend/.venv/bin/python run.py backup >> /var/log/wyb-backup.log 2>&1
+```
+
+Восстановление: остановить приложение, распаковать нужный `*.db.gz`, открыть распакованный файл через `sqlite3` и убедиться, что данные на месте, затем заменить `WYB_DB_PATH` (старый файл сохранить). Папку с медиа чатов (`WYB_CHAT_MEDIA_DIR`) бэкапьте отдельно — она лежит вне SQLite.
 
 ### Почта и подтверждение адреса
 

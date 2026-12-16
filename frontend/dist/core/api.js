@@ -170,6 +170,11 @@ export const api = {
             form.append("file", file);
             return request("/api/profile/avatar", { method: "POST", body: form });
         },
+        setGoals(payload) {
+            return request("/api/profile/goals", {
+                ...jsonInit(payload, "PUT"),
+            });
+        },
     },
     admin: {
         users(query = "") {
@@ -261,6 +266,11 @@ export const api = {
         },
         progress(friendId) {
             return request(`/api/friends/${friendId}/progress`);
+        },
+        setPartner(friendId) {
+            return request("/api/friends/partner", {
+                ...jsonInit({ friend_id: friendId }, "PUT"),
+            });
         },
     },
 };

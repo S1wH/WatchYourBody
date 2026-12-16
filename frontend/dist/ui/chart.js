@@ -77,9 +77,13 @@ export function renderLineChart(container, points, options) {
         const scale = niceScale(Math.min(...values), Math.max(...values));
         const y = (value) => pad.top + plotHeight - ((value - scale.min) / (scale.max - scale.min)) * plotHeight;
         const time = (iso) => new Date(`${iso}T12:00:00`).getTime();
-        const firstTime = time(sorted[0].date);
-        const lastTime = time(sorted[sorted.length - 1].date);
-        const x = (iso) => sorted.length === 1
+        const allTimes = [
+            ...sorted.map((point) => time(point.date)),
+            ...extras.flatMap((series) => series.points.map((point) => time(point.date))),
+        ];
+        const firstTime = allTimes.length > 0 ? Math.min(...allTimes) : 0;
+        const lastTime = allTimes.length > 0 ? Math.max(...allTimes) : 0;
+        const x = (iso) => firstTime === lastTime
             ? pad.left + plotWidth / 2
             : pad.left + ((time(iso) - firstTime) / (lastTime - firstTime || 1)) * plotWidth;
         const coords = sorted.map((point) => ({

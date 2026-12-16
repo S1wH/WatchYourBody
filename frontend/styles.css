@@ -866,6 +866,209 @@ svg {
   font-variant-numeric: tabular-nums;
 }
 
+.partner-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  grid-column: span 7;
+}
+
+.goals-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  grid-column: span 5;
+}
+
+.partner-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 180px;
+}
+
+.partner-pick-row {
+  display: flex;
+  gap: 8px;
+}
+
+.partner-select {
+  flex: 1;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.partner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.partner-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.partner-person-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.partner-person-copy strong {
+  font-size: 13.5px;
+}
+
+.partner-person-copy small {
+  font-size: 10.5px;
+}
+
+.partner-latest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.partner-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 11px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.partner-stat small {
+  color: var(--muted);
+  font-size: 9.5px;
+}
+
+.partner-stat strong {
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.partner-latest-date {
+  margin-left: auto;
+  font-size: 10.5px;
+}
+
+.partner-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.partner-legend {
+  display: flex;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.partner-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.partner-me {
+  background: var(--accent);
+}
+
+.partner-them {
+  background: var(--chart-extra-1);
+}
+
+.partner-chart {
+  min-height: 260px;
+}
+
+.goal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.goal-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.goal-grid .field span {
+  font-size: 10.5px;
+}
+
+.goal-grid .field input {
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.goals-card .btn-primary {
+  align-self: flex-start;
+}
+
+.goal-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.goal-row {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+}
+
+.goal-row:first-child {
+  border-top: 0;
+}
+
+.goal-label {
+  color: var(--muted);
+}
+
+.goal-values {
+  font-variant-numeric: tabular-nums;
+}
+
+.goal-left,
+.goal-done {
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.goal-left {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.goal-done {
+  color: var(--good);
+}
+
 .history {
   grid-column: span 7;
 }
@@ -5039,7 +5242,9 @@ body.chat-page .chat-layout {
   }
 
   .composition,
-  .history {
+  .history,
+  .partner-card,
+  .goals-card {
     grid-column: span 12;
   }
 
@@ -5236,6 +5441,14 @@ body.chat-page .chat-layout {
 
   .friend-code {
     font-size: 20px;
+  }
+
+  .goal-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .partner-pick-row {
+    flex-direction: column;
   }
 
   .auth-card {

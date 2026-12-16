@@ -219,6 +219,15 @@ export const api = {
       form.append("file", file);
       return request<User>("/api/profile/avatar", { method: "POST", body: form });
     },
+    setGoals(payload: {
+      weight_kg: number | null;
+      body_fat_pct: number | null;
+      muscle_mass_kg: number | null;
+    }): Promise<User> {
+      return request<User>("/api/profile/goals", {
+        ...jsonInit(payload, "PUT"),
+      });
+    },
   },
 
   admin: {
@@ -345,6 +354,11 @@ export const api = {
     },
     progress(friendId: number): Promise<FriendProgress> {
       return request<FriendProgress>(`/api/friends/${friendId}/progress`);
+    },
+    setPartner(friendId: number | null): Promise<User> {
+      return request<User>("/api/friends/partner", {
+        ...jsonInit({ friend_id: friendId }, "PUT"),
+      });
     },
   },
 };

@@ -788,6 +788,46 @@ def test_profile_sex_and_email(client: TestClient) -> None:
     assert cleared.json()["user"]["birth_date"] is None
 
 
+def test_partner_and_goals(client: TestClient) -> None:
+    alice = register_and_login(client, "pair-a@example.com", "Alice")
+    bob_client = TestClient(app)
+    bob = register_and_login(bob_client, "pair-b@example.com", "Bob")
+
+    assert (
+        client.put(
+            "/api/friends/partner", json={"friend_id": bob["id"]}
+        ).status_code
+        == 403
+    )
+
+    bob_client.post("/api/friends/requests", json={"query": alice["friend_code"]})
+    request_id = client.get("/api/friends/requests").json()["incoming"][0][
+        "request_id"
+    ]
+    client.post(f"/api/friends/requests/{request_id}/accept")
+
+    chosen = client.put("/api/friends/partner", json={"friend_id": bob["id"]})
+    assert chosen.status_code == 200
+    assert chosen.json()["partner_id"] == bob["id"]
+    assert client.get("/api/auth/me").json()["partner_id"] == bob["id"]
+    cleared = client.put("/api/friends/partner", json={"friend_id": None})
+    assert cleared.status_code == 200
+    assert cleared.json()["partner_id"] is None
+
+    goals = client.put(
+        "/api/profile/goals",
+        json={"weight_kg": 70.5, "body_fat_pct": 18, "muscle_mass_kg": 36},
+    )
+    assert goals.status_code == 200
+    body = goals.json()
+    assert body["goal_weight_kg"] == 70.5
+    assert body["goal_body_fat_pct"] == 18
+    assert body["goal_muscle_mass_kg"] == 36
+    assert (
+        client.put("/api/profile/goals", json={"weight_kg": -1}).status_code == 422
+    )
+
+
 def test_avatar_upload(client: TestClient) -> None:
     register_and_login(client)
     buffer = io.BytesIO()

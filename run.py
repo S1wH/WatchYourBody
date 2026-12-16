@@ -358,6 +358,9 @@ def main() -> int:
     worker.add_argument("--pool", default=None)
 
     sub.add_parser("doctor", help="check the local runtime and configuration")
+    backup = sub.add_parser("backup", help="create a compressed SQLite backup")
+    backup.add_argument("--keep", type=int, default=None)
+    backup.add_argument("--dir", default=None)
     sub.add_parser("test", help="build frontend and run backend tests")
     sub.add_parser("check", help="tests + dependency audits")
 
@@ -384,6 +387,13 @@ def main() -> int:
         return run_worker(args.pool)
     if args.command == "doctor":
         return run_doctor()
+    if args.command == "backup":
+        command = [sys.executable, "scripts/backup_db.py"]
+        if args.keep is not None:
+            command += ["--keep", str(args.keep)]
+        if args.dir:
+            command += ["--dir", args.dir]
+        return run(command, cwd=BACKEND).returncode
     if args.command == "test":
         return run_tests()
     if args.command == "check":

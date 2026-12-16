@@ -7,6 +7,7 @@ import {
   connectRealtime,
   disconnectRealtime,
   onChatEvent,
+  realtimeConnected,
 } from "./core/realtime.js";
 import type {
   AppContext,
@@ -437,7 +438,7 @@ async function boot(): Promise<void> {
     void refreshChatBadge();
   });
   window.setInterval(() => {
-    if (user) void refreshChatBadge();
+    if (user && !realtimeConnected()) void refreshChatBadge();
   }, 20000);
 
   await handleVerificationFragment();

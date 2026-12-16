@@ -24,6 +24,11 @@ let pingTimer = 0;
 let attempts = 0;
 let started = false;
 let disabled = false;
+let connected = false;
+
+export function realtimeConnected(): boolean {
+  return connected;
+}
 
 export function connectRealtime(): void {
   if (started) return;
@@ -36,6 +41,7 @@ export function connectRealtime(): void {
 export function disconnectRealtime(): void {
   started = false;
   disabled = false;
+  connected = false;
   window.clearTimeout(reconnectTimer);
   window.clearInterval(pingTimer);
   socket?.close();
@@ -60,6 +66,7 @@ function open(): void {
 
   socket.addEventListener("open", () => {
     attempts = 0;
+    connected = true;
     window.clearInterval(pingTimer);
     pingTimer = window.setInterval(() => {
       if (socket?.readyState === WebSocket.OPEN) socket.send("ping");
@@ -79,6 +86,7 @@ function open(): void {
 
   socket.addEventListener("close", () => {
     socket = null;
+    connected = false;
     window.clearInterval(pingTimer);
     if (!started) return;
     attempts += 1;

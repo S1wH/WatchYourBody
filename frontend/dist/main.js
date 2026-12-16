@@ -3,7 +3,7 @@ import { avatarEl } from "./ui/components.js";
 import { h } from "./core/dom.js";
 import { sexLabel } from "./core/format.js";
 import { icons } from "./ui/icons.js";
-import { connectRealtime, disconnectRealtime, onChatEvent, } from "./core/realtime.js";
+import { connectRealtime, disconnectRealtime, onChatEvent, realtimeConnected, } from "./core/realtime.js";
 import { loadFontScale } from "./core/settings.js";
 import { renderAdmin } from "./views/admin.js";
 import { renderAuth } from "./views/auth.js";
@@ -347,7 +347,7 @@ async function boot() {
         void refreshChatBadge();
     });
     window.setInterval(() => {
-        if (user)
+        if (user && !realtimeConnected())
             void refreshChatBadge();
     }, 20000);
     await handleVerificationFragment();

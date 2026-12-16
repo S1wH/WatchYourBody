@@ -91,3 +91,10 @@ SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
 SMTP_FROM = os.getenv("SMTP_FROM", "")
 SMTP_STARTTLS = _flag(os.getenv("SMTP_STARTTLS"), True)
 SMTP_SSL = _flag(os.getenv("SMTP_SSL"), False)
+
+# Compressed SQLite backups (see scripts/backup_db.py).
+BACKUP_DIR = _resolve_path(
+    os.getenv("WYB_BACKUP_DIR"),
+    DB_PATH.parent / "backups",
+)
+BACKUP_KEEP = int(os.getenv("WYB_BACKUP_KEEP", "7"))

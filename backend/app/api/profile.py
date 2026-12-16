@@ -22,7 +22,7 @@ from ..core.auth import (
 from ..core.config import DEV_MODE
 from ..core.rate_limit import check as check_rate_limit
 from ..services.mailer import send_verification_email
-from .schemas import ProfileUpdateIn, ProfileUpdateResult, UserOut
+from .schemas import GoalsIn, ProfileUpdateIn, ProfileUpdateResult, UserOut
 
 router = APIRouter(prefix="/profile", tags=["profile"])
 
@@ -100,6 +100,21 @@ def update_profile(
         "verification_sent": verification_sent,
         "verification_url": verification_url,
     }
+
+
+@router.put("/goals", response_model=UserOut)
+def update_goals(
+    payload: GoalsIn,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    check_rate_limit(f"goals:{user['id']}", 30, 300)
+    updated = db.set_user_goals(
+        user["id"],
+        payload.weight_kg,
+        payload.body_fat_pct,
+        payload.muscle_mass_kg,
+    )
+    return public_user(updated)
 
 
 @router.post("/avatar", response_model=UserOut)
