@@ -127,11 +127,6 @@ def _to_float(text: str) -> float | None:
     return float(match.group(0).replace(",", "."))
 
 
-def _to_int(text: str) -> int | None:
-    value = _to_float(text)
-    return int(round(value)) if value is not None else None
-
-
 def _parse_date(value: str) -> date | None:
     match = _DATE_RE.search(value)
     if not match:

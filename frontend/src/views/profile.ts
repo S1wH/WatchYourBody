@@ -215,6 +215,39 @@ export function renderProfile(ctx: AppContext): HTMLElement {
     });
 
     const selectedDays = new Set(settings.training_days);
+    const trainingTimes = new Map<number, string>(
+      Object.entries(settings.training_times ?? {}).map(([day, value]) => [
+        Number(day),
+        value,
+      ]),
+    );
+    for (const day of selectedDays) {
+      if (!trainingTimes.has(day)) trainingTimes.set(day, settings.training_time);
+    }
+    const timesBox = h("div", { class: "training-times" });
+    const paintTimes = (): void => {
+      timesBox.replaceChildren(
+        ...[...selectedDays]
+          .sort((left, right) => left - right)
+          .map((day) =>
+            h(
+              "label",
+              { class: "training-time-row" },
+              h("span", null, WEEKDAYS[day]),
+              h("input", {
+                type: "time",
+                value: trainingTimes.get(day) ?? settings.training_time,
+                onchange: (event: Event) => {
+                  trainingTimes.set(
+                    day,
+                    (event.target as HTMLInputElement).value,
+                  );
+                },
+              }),
+            ),
+          ),
+      );
+    };
     const dayButtons = WEEKDAYS.map((label, index) => {
       const button = h(
         "button",
@@ -222,9 +255,16 @@ export function renderProfile(ctx: AppContext): HTMLElement {
           type: "button",
           class: `chip${selectedDays.has(index) ? " active" : ""}`,
           onclick: () => {
-            if (selectedDays.has(index)) selectedDays.delete(index);
-            else selectedDays.add(index);
+            if (selectedDays.has(index)) {
+              selectedDays.delete(index);
+            } else {
+              selectedDays.add(index);
+              if (!trainingTimes.has(index)) {
+                trainingTimes.set(index, timeInput.value || "09:00");
+              }
+            }
             button.classList.toggle("active", selectedDays.has(index));
+            paintTimes();
           },
         },
         label,
@@ -235,6 +275,7 @@ export function renderProfile(ctx: AppContext): HTMLElement {
       type: "time",
       value: settings.training_time,
     });
+    paintTimes();
     const status = h("p", { class: "notify-status", role: "status" });
     const save = h(
       "button",
@@ -284,6 +325,12 @@ export function renderProfile(ctx: AppContext): HTMLElement {
                   .checked ?? true,
               training_time: timeInput.value || "09:00",
               training_days: [...selectedDays].sort((left, right) => left - right),
+              training_schedule: Object.fromEntries(
+                [...selectedDays].map((day) => [
+                  day,
+                  (trainingTimes.get(day) ?? timeInput.value) || "09:00",
+                ]),
+              ),
             });
             renderNotifications(updated, "Сохранено");
           } catch (saveError) {
@@ -317,10 +364,11 @@ export function renderProfile(ctx: AppContext): HTMLElement {
           "Напоминание придёт в выбранные дни в указанное время.",
         ),
         h("div", { class: "chip-row training-days" }, ...dayButtons),
+        timesBox,
         h(
           "label",
           { class: "field training-time" },
-          h("span", null, "Время"),
+          h("span", null, "Время по умолчанию"),
           timeInput,
         ),
       ),

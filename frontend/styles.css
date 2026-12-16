@@ -559,6 +559,43 @@ svg {
   gap: 16px;
 }
 
+.overview-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.overview-row .hero,
+.overview-row .stat-grid,
+.overview-row .goals-card {
+  grid-column: auto;
+}
+
+.overview-row .goal-grid {
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+}
+
+@media (max-width: 1100px) {
+  .overview-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .overview-row .hero {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 720px) {
+  .overview-row {
+    grid-template-columns: 1fr;
+  }
+
+  .overview-row .hero {
+    grid-column: auto;
+  }
+}
+
 .hero {
   position: relative;
   display: flex;
@@ -5540,6 +5577,40 @@ body.chat-page .chat-layout {
   .auth-card {
     padding: 22px;
   }
+}
+
+.training-times {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.training-time-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.training-time-row span {
+  width: 34px;
+  color: var(--muted);
+}
+
+.training-time-row input {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.training-time-row input:focus {
+  border-color: var(--accent);
 }
 
 @media (prefers-reduced-motion: reduce) {

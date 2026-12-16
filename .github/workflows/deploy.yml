@@ -1,0 +1,48 @@
+name: CI and deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: pip install -r backend/requirements-dev.txt
+      - name: Build, test and audit
+        run: python run.py check
+
+  deploy:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy over SSH
+        env:
+          FORNEX_HOST: ${{ secrets.FORNEX_HOST }}
+          FORNEX_USER: ${{ secrets.FORNEX_USER }}
+          FORNEX_SSH_KEY: ${{ secrets.FORNEX_SSH_KEY }}
+          FORNEX_KNOWN_HOSTS: ${{ secrets.FORNEX_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$FORNEX_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$FORNEX_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key \
+            -o UserKnownHostsFile=~/.ssh/known_hosts \
+            "$FORNEX_USER@$FORNEX_HOST" \
+            "bash /root/WatchYourBody/deploy/fornex/deploy.sh"

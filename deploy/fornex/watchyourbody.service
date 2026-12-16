@@ -1,0 +1,15 @@
+[Unit]
+Description=WatchYourBody web
+After=network.target redis-server.service
+
+[Service]
+Type=simple
+WorkingDirectory=/root/WatchYourBody/backend
+EnvironmentFile=/root/WatchYourBody/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/root/WatchYourBody/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

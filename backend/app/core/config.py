@@ -109,3 +109,4 @@ VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "mailto:admin@example.com")
 
 TIMEZONE = os.getenv("WYB_TIMEZONE", "Europe/Moscow")
 NOTIFICATIONS_ENABLED = _flag(os.getenv("WYB_NOTIFICATIONS_ENABLED"), True)
+TRAINING_REMINDER_MINUTES = int(os.getenv("WYB_TRAINING_REMINDER_MINUTES", "60"))

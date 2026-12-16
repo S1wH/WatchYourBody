@@ -133,13 +133,18 @@ def update_goals(
 
 
 def _notification_settings(user: dict) -> dict:
+    weekdays = db.training_days(user["id"])
+    times = db.training_schedule(user["id"]) or {
+        day: user.get("training_time") or "09:00" for day in weekdays
+    }
     return {
         "new_report": bool(user.get("notify_new_report", 1)),
         "inactivity": bool(user.get("notify_inactivity", 1)),
         "goals": bool(user.get("notify_goals", 1)),
         "training": bool(user.get("notify_training", 1)),
         "training_time": user.get("training_time") or "09:00",
-        "training_days": db.training_days(user["id"]),
+        "training_days": weekdays,
+        "training_times": times,
         "push_available": push_available(),
         "push_subscriptions": db.count_push_subscriptions(user["id"]),
         "vapid_public_key": VAPID_PUBLIC_KEY or None,
@@ -165,6 +170,18 @@ def update_notifications(
         raise HTTPException(status_code=400, detail="Время в формате ЧЧ:ММ") from exc
     if any(day < 0 or day > 6 for day in payload.training_days):
         raise HTTPException(status_code=400, detail="День недели: 0–6")
+    if payload.training_schedule is not None:
+        for day, value in payload.training_schedule.items():
+            if not (0 <= int(day) <= 6):
+                raise HTTPException(status_code=400, detail="День недели: 0–6")
+            try:
+                hours_part, minutes_part = (int(part) for part in value.split(":"))
+                if not (0 <= hours_part < 24 and 0 <= minutes_part < 60):
+                    raise ValueError
+            except (ValueError, AttributeError) as exc:
+                raise HTTPException(
+                    status_code=400, detail="Время тренировки в формате ЧЧ:ММ"
+                ) from exc
 
     updated = db.set_notification_settings(
         user["id"],
@@ -174,7 +191,13 @@ def update_notifications(
         training=payload.training,
         training_time=f"{hours:02d}:{minutes:02d}",
     )
-    db.set_training_days(user["id"], payload.training_days)
+    if payload.training_schedule is not None:
+        db.set_training_schedule(
+            user["id"],
+            [(int(day), value) for day, value in payload.training_schedule.items()],
+        )
+    else:
+        db.set_training_days(user["id"], payload.training_days)
     return _notification_settings(updated)
 
 

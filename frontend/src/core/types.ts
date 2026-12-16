@@ -168,6 +168,8 @@ export interface NotificationSettings {
   training: boolean;
   training_time: string;
   training_days: number[];
+  training_schedule?: Record<number, string> | null;
+  training_times: Record<number, string>;
   push_available: boolean;
   push_subscriptions: number;
   vapid_public_key: string | null;

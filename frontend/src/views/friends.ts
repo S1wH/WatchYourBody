@@ -4,6 +4,7 @@ import { avatarEl as avatar, confirmAction, viewHead } from "../ui/components.js
 import { copyText, h } from "../core/dom.js";
 import { formatDate, formatDateShort, formatMetric } from "../core/format.js";
 import { icons } from "../ui/icons.js";
+import { renderPartnerCard } from "./overview.js";
 import type {
   AppContext,
   Friend,
@@ -181,6 +182,7 @@ export function renderFriends(ctx: AppContext): HTMLElement {
           h("h2", null, "Мои друзья"),
           friendsList,
         ),
+        renderPartnerCard(ctx),
       ),
       detail,
     ),

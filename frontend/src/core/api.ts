@@ -235,7 +235,10 @@ export const api = {
     updateNotifications(
       payload: Omit<
         NotificationSettings,
-        "push_available" | "push_subscriptions" | "vapid_public_key"
+        | "push_available"
+        | "push_subscriptions"
+        | "vapid_public_key"
+        | "training_times"
       >,
     ): Promise<NotificationSettings> {
       return request<NotificationSettings>("/api/profile/notifications", {

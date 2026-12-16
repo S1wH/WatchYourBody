@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Deploy WatchYourBody on the Fornex VPS and restart systemd services.
+set -euo pipefail
+
+APP_DIR="${APP_DIR:-/root/WatchYourBody}"
+VENV="${VENV:-$APP_DIR/.venv}"
+BRANCH="${BRANCH:-main}"
+HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8000/api/health}"
+
+cd "$APP_DIR"
+old_commit="$(git rev-parse HEAD)"
+echo "==> Deploying branch $BRANCH (currently $(git rev-parse --short HEAD))"
+
+# shellcheck disable=SC1091
+source "$VENV/bin/activate"
+
+echo "==> Database backup"
+python run.py backup || echo "!! Backup failed, continuing (check disk space)"
+
+echo "==> Pulling code"
+git fetch origin "$BRANCH"
+git checkout "$BRANCH"
+git pull --ff-only origin "$BRANCH"
+
+echo "==> Installing backend dependencies"
+pip install -r backend/requirements.txt
+
+echo "==> Building frontend"
+cd "$APP_DIR/frontend"
+npm ci --prefer-offline
+npm run build
+cd "$APP_DIR"
+
+echo "==> Restarting services"
+systemctl restart watchyourbody.service watchyourbody-worker.service
+
+echo "==> Health check"
+for _ in $(seq 1 15); do
+  if curl -fsS "$HEALTH_URL" >/dev/null; then
+    echo "==> Deployment OK: $(git rev-parse --short HEAD)"
+    exit 0
+  fi
+  sleep 2
+done
+
+echo "!! Health check failed. Rolling back to $old_commit" >&2
+git reset --hard "$old_commit"
+pip install -r backend/requirements.txt
+cd "$APP_DIR/frontend"
+npm ci --prefer-offline
+npm run build
+cd "$APP_DIR"
+systemctl restart watchyourbody.service watchyourbody-worker.service
+exit 1

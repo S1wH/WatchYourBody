@@ -139,16 +139,42 @@ export function renderProfile(ctx) {
             return { key, input, label };
         });
         const selectedDays = new Set(settings.training_days);
+        const trainingTimes = new Map(Object.entries(settings.training_times ?? {}).map(([day, value]) => [
+            Number(day),
+            value,
+        ]));
+        for (const day of selectedDays) {
+            if (!trainingTimes.has(day))
+                trainingTimes.set(day, settings.training_time);
+        }
+        const timesBox = h("div", { class: "training-times" });
+        const paintTimes = () => {
+            timesBox.replaceChildren(...[...selectedDays]
+                .sort((left, right) => left - right)
+                .map((day) => h("label", { class: "training-time-row" }, h("span", null, WEEKDAYS[day]), h("input", {
+                type: "time",
+                value: trainingTimes.get(day) ?? settings.training_time,
+                onchange: (event) => {
+                    trainingTimes.set(day, event.target.value);
+                },
+            }))));
+        };
         const dayButtons = WEEKDAYS.map((label, index) => {
             const button = h("button", {
                 type: "button",
                 class: `chip${selectedDays.has(index) ? " active" : ""}`,
                 onclick: () => {
-                    if (selectedDays.has(index))
+                    if (selectedDays.has(index)) {
                         selectedDays.delete(index);
-                    else
+                    }
+                    else {
                         selectedDays.add(index);
+                        if (!trainingTimes.has(index)) {
+                            trainingTimes.set(index, timeInput.value || "09:00");
+                        }
+                    }
                     button.classList.toggle("active", selectedDays.has(index));
+                    paintTimes();
                 },
             }, label);
             return button;
@@ -157,6 +183,7 @@ export function renderProfile(ctx) {
             type: "time",
             value: settings.training_time,
         });
+        paintTimes();
         const status = h("p", { class: "notify-status", role: "status" });
         const save = h("button", { class: "btn btn-primary", type: "submit" }, "Сохранить");
         const test = h("button", { class: "btn", type: "button" }, "Тест");
@@ -193,6 +220,10 @@ export function renderProfile(ctx) {
                             .checked ?? true,
                         training_time: timeInput.value || "09:00",
                         training_days: [...selectedDays].sort((left, right) => left - right),
+                        training_schedule: Object.fromEntries([...selectedDays].map((day) => [
+                            day,
+                            (trainingTimes.get(day) ?? timeInput.value) || "09:00",
+                        ])),
                     });
                     renderNotifications(updated, "Сохранено");
                 }
@@ -202,7 +233,7 @@ export function renderProfile(ctx) {
                     save.disabled = false;
                 }
             },
-        }, pushBox, h("div", { class: "notify-events" }, ...eventInputs.map((item) => h("label", { class: "notify-check" }, item.input, h("span", null, item.label)))), h("div", { class: "profile-divider" }), h("div", { class: "notify-training" }, h("strong", null, "График тренировок"), h("p", { class: "muted" }, "Напоминание придёт в выбранные дни в указанное время."), h("div", { class: "chip-row training-days" }, ...dayButtons), h("label", { class: "field training-time" }, h("span", null, "Время"), timeInput)), status, h("div", { class: "notify-actions" }, save, test));
+        }, pushBox, h("div", { class: "notify-events" }, ...eventInputs.map((item) => h("label", { class: "notify-check" }, item.input, h("span", null, item.label)))), h("div", { class: "profile-divider" }), h("div", { class: "notify-training" }, h("strong", null, "График тренировок"), h("p", { class: "muted" }, "Напоминание придёт в выбранные дни в указанное время."), h("div", { class: "chip-row training-days" }, ...dayButtons), timesBox, h("label", { class: "field training-time" }, h("span", null, "Время по умолчанию"), timeInput)), status, h("div", { class: "notify-actions" }, save, test));
         if (flash)
             status.textContent = flash;
         notifyBox.replaceChildren(form);

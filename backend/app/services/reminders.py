@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from .. import db
-from ..core.config import NOTIFICATIONS_ENABLED, TIMEZONE
+from ..core.config import (
+    NOTIFICATIONS_ENABLED,
+    TIMEZONE,
+    TRAINING_REMINDER_MINUTES,
+)
 from .notifications import notify_user
 
 logger = logging.getLogger(__name__)
@@ -69,19 +73,35 @@ def run_due_reminders(now: datetime | None = None) -> int:
             ):
                 sent += 1
 
-        training_time = user.get("training_time") or "09:00"
-        if (
-            user.get("notify_training")
-            and local.weekday() in db.training_days(user["id"])
-            and local.strftime("%H:%M") >= training_time
-        ):
-            if notify_user(
-                user["id"],
-                "training",
-                "Доброе утро! Сегодня тренировка по плану 🏋️",
-                today.isoformat(),
+        schedule = db.training_schedule(user["id"])
+        if not schedule:
+            fallback = user.get("training_time") or "09:00"
+            schedule = {
+                day: fallback for day in db.training_days(user["id"])
+            }
+        training_time = schedule.get(local.weekday())
+        if user.get("notify_training") and training_time:
+            try:
+                hours, minutes = (int(part) for part in training_time.split(":"))
+                training_at = local.replace(
+                    hour=hours, minute=minutes, second=0, microsecond=0
+                )
+            except (ValueError, TypeError):
+                training_at = None
+            if (
+                training_at is not None
+                and training_at - timedelta(minutes=TRAINING_REMINDER_MINUTES)
+                <= local
+                <= training_at + timedelta(hours=2)
             ):
-                sent += 1
+                if notify_user(
+                    user["id"],
+                    "training",
+                    f"Сегодня тренировка в {training_time}. "
+                    f"Напоминание за {TRAINING_REMINDER_MINUTES} минут 🏋️",
+                    f"{today.isoformat()}-{training_time}",
+                ):
+                    sent += 1
 
     return sent
 

@@ -4,6 +4,7 @@ import { avatarEl as avatar, confirmAction, viewHead } from "../ui/components.js
 import { copyText, h } from "../core/dom.js";
 import { formatDate, formatDateShort, formatMetric } from "../core/format.js";
 import { icons } from "../ui/icons.js";
+import { renderPartnerCard } from "./overview.js";
 const FRIEND_METRICS = [
     { key: "weight_kg", label: "Вес", unit: "кг" },
     { key: "muscle_mass_kg", label: "Мышцы", unit: "кг" },
@@ -106,7 +107,7 @@ export function renderFriends(ctx) {
         }
     };
     void loadAll();
-    return h("section", { class: "view" }, viewHead("Прогресс близких", "Друзья"), h("div", { class: "friends-layout" }, h("aside", { class: "friends-side" }, h("article", { class: "card friend-code-card" }, h("p", { class: "eyebrow" }, "Ваш код"), h("div", { class: "friend-code-row" }, h("strong", { class: "friend-code" }, ctx.user.friend_code), copyButton), h("p", { class: "muted" }, "Поделитесь кодом или добавьте друга по почте.")), h("article", { class: "card friend-add-card" }, h("h2", null, "Добавить друга"), addForm, feedback), requestsBox, h("article", { class: "card friends-list-card" }, h("h2", null, "Мои друзья"), friendsList)), detail));
+    return h("section", { class: "view" }, viewHead("Прогресс близких", "Друзья"), h("div", { class: "friends-layout" }, h("aside", { class: "friends-side" }, h("article", { class: "card friend-code-card" }, h("p", { class: "eyebrow" }, "Ваш код"), h("div", { class: "friend-code-row" }, h("strong", { class: "friend-code" }, ctx.user.friend_code), copyButton), h("p", { class: "muted" }, "Поделитесь кодом или добавьте друга по почте.")), h("article", { class: "card friend-add-card" }, h("h2", null, "Добавить друга"), addForm, feedback), requestsBox, h("article", { class: "card friends-list-card" }, h("h2", null, "Мои друзья"), friendsList), renderPartnerCard(ctx)), detail));
 }
 function emptyDetail() {
     return h("div", { class: "card friend-empty" }, h("div", { class: "empty-icon", html: icons.friends }), h("h2", null, "Выберите друга"), h("p", { class: "muted" }, "Здесь появятся его вес, мышцы и процент жира — только основные показатели."));

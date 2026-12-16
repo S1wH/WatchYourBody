@@ -88,6 +88,7 @@ class NotificationSettingsIn(BaseModel):
     training: bool = True
     training_time: str = Field(default="09:00", max_length=5)
     training_days: list[int] = Field(default_factory=list, max_length=7)
+    training_schedule: dict[int, str] | None = None
 
 
 class PushSubscriptionIn(BaseModel):
@@ -103,6 +104,7 @@ class NotificationSettingsOut(NotificationSettingsIn):
     push_available: bool = False
     push_subscriptions: int = 0
     vapid_public_key: str | None = None
+    training_times: dict[int, str] = Field(default_factory=dict)
 
 
 class ProfileUpdateResult(BaseModel):
@@ -303,5 +305,4 @@ class AdminSessionsResult(BaseModel):
     sessions_terminated: int
 
 
-class Message(BaseModel):
-    detail: str
+

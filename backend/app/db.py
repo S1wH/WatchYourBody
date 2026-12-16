@@ -26,8 +26,6 @@ CREATE TABLE IF NOT EXISTS users (
     goal_weight_kg          REAL,
     goal_body_fat_pct       REAL,
     goal_muscle_mass_kg     REAL,
-    notify_provider         TEXT,
-    notify_chat_id          TEXT,
     notify_new_report       INTEGER NOT NULL DEFAULT 1,
     notify_inactivity       INTEGER NOT NULL DEFAULT 1,
     notify_goals            INTEGER NOT NULL DEFAULT 1,
@@ -300,8 +298,6 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if "goal_muscle_mass_kg" not in user_columns:
         conn.execute("ALTER TABLE users ADD COLUMN goal_muscle_mass_kg REAL")
     for column, definition in (
-        ("notify_provider", "TEXT"),
-        ("notify_chat_id", "TEXT"),
         ("notify_new_report", "INTEGER NOT NULL DEFAULT 1"),
         ("notify_inactivity", "INTEGER NOT NULL DEFAULT 1"),
         ("notify_goals", "INTEGER NOT NULL DEFAULT 1"),
@@ -318,6 +314,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE users ADD COLUMN password_reset_expires_at INTEGER")
     if "password_reset_sent_at" not in user_columns:
         conn.execute("ALTER TABLE users ADD COLUMN password_reset_sent_at INTEGER")
+    training_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(training_days)")
+    }
+    if "time" not in training_columns:
+        conn.execute("ALTER TABLE training_days ADD COLUMN time TEXT")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_users_verification ON users (verification_token_hash)"
     )
@@ -576,6 +577,35 @@ def training_days(user_id: int) -> list[int]:
     return [int(row["weekday"]) for row in rows]
 
 
+def training_schedule(user_id: int) -> dict[int, str]:
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT weekday, time FROM training_days
+             WHERE user_id = ? ORDER BY weekday
+            """,
+            (user_id,),
+        ).fetchall()
+    return {
+        int(row["weekday"]): row["time"]
+        for row in rows
+        if row["time"]
+    }
+
+
+def set_training_schedule(user_id: int, entries: list[tuple[int, str]]) -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM training_days WHERE user_id = ?", (user_id,))
+        conn.executemany(
+            "INSERT INTO training_days (user_id, weekday, time) VALUES (?, ?, ?)",
+            [
+                (user_id, weekday, time)
+                for weekday, time in sorted(set(entries))
+                if 0 <= weekday <= 6
+            ],
+        )
+
+
 def list_notification_recipients() -> list[dict[str, Any]]:
     with connect() as conn:
         rows = conn.execute(
@@ -773,14 +803,6 @@ def list_sessions(user_id: int) -> list[dict[str, Any]]:
             (user_id,),
         ).fetchall()
     return [dict(row) for row in rows]
-
-
-def count_sessions(user_id: int) -> int:
-    with connect() as conn:
-        row = conn.execute(
-            "SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?", (user_id,)
-        ).fetchone()
-    return int(row["n"]) if row else 0
 
 
 # ---------------------------------------------------------------------------
