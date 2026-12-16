@@ -13,6 +13,7 @@ backend/data/*.db-shm
 backend/data/*.db-wal
 backend/data/uploads/
 backend/data/chat_media/
+backend/data/*.pem
 celerybeat-schedule
 *.pid
 *.pdf

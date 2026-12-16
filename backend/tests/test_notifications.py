@@ -1,35 +1,46 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
 from app import db
-from app.services import notifications, reminders
+from app.services import notifications, reminders, web_push
 
 
-def test_max_and_telegram_payloads(monkeypatch) -> None:
+def test_web_push_payload(monkeypatch) -> None:
     captured: dict = {}
 
-    def fake_post(url, payload, headers=None, timeout=12):
-        captured.update(url=url, payload=payload, headers=headers)
-        return True
+    def fake_webpush(**kwargs):
+        captured.update(kwargs)
 
-    monkeypatch.setattr(notifications, "_post", fake_post)
-    monkeypatch.setattr(notifications, "MAX_BOT_TOKEN", "max-token")
-    monkeypatch.setattr(notifications, "TELEGRAM_BOT_TOKEN", "tg-token")
+    monkeypatch.setattr(web_push, "webpush", fake_webpush)
+    monkeypatch.setattr(web_push, "push_available", lambda: True)
+    monkeypatch.setattr(db, "touch_push_subscription", lambda endpoint: None)
 
-    assert notifications.send_notification("max", "42", "привет")
-    assert captured["url"].startswith("https://platform-api2.max.ru/messages?")
-    assert "user_id=42" in captured["url"]
-    assert captured["headers"]["Authorization"] == "max-token"
-    assert captured["payload"] == {"text": "привет"}
+    subscription = {
+        "endpoint": "https://fcm.googleapis.com/wp/abc",
+        "p256dh": "public-key",
+        "auth": "auth-secret",
+    }
+    assert web_push.send_to_subscription(subscription, "Заголовок", "Текст", "/chats")
+    assert captured["subscription_info"]["endpoint"] == subscription["endpoint"]
+    assert captured["subscription_info"]["keys"]["p256dh"] == "public-key"
+    assert json.loads(captured["data"]) == {
+        "title": "Заголовок",
+        "body": "Текст",
+        "url": "/chats",
+    }
 
-    assert notifications.send_notification("max", "chat:99", "в чат")
-    assert "chat_id=99" in captured["url"]
 
-    assert notifications.send_notification("telegram", "-1001", "телеграм")
-    assert captured["url"].endswith("/bottg-token/sendMessage")
-    assert captured["payload"]["chat_id"] == "-1001"
+def test_push_endpoint_validation() -> None:
+    web_push.validate_endpoint("https://fcm.googleapis.com/wp/abc")
+    web_push.validate_endpoint("https://web.push.apple.com/1")
+    with pytest.raises(web_push.PushEndpointError):
+        web_push.validate_endpoint("http://fcm.googleapis.com/wp/abc")
+    with pytest.raises(web_push.PushEndpointError):
+        web_push.validate_endpoint("https://127.0.0.1/internal")
 
 
 def _user_with_settings(tmp_path: Path, monkeypatch) -> dict:
@@ -42,13 +53,18 @@ def _user_with_settings(tmp_path: Path, monkeypatch) -> dict:
     )
     db.set_notification_settings(
         user["id"],
-        provider="max",
-        chat_id="123",
         new_report=True,
         inactivity=True,
         goals=True,
         training=True,
         training_time="09:00",
+    )
+    db.upsert_push_subscription(
+        user["id"],
+        "https://fcm.googleapis.com/test-sub",
+        "key",
+        "auth",
+        None,
     )
     return user
 
@@ -68,8 +84,8 @@ def test_reminders_dedupe_and_training(tmp_path: Path, monkeypatch) -> None:
     sent: list[str] = []
     monkeypatch.setattr(
         notifications,
-        "send_notification",
-        lambda provider, chat_id, text: sent.append(text) or True,
+        "send_to_user",
+        lambda user_id, title, text, url="/": sent.append(text) or 1,
     )
 
     # Wednesday 13:00 MSK, no training day configured yet.

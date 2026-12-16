@@ -17,6 +17,7 @@ import type {
   Theme,
   User,
 } from "./core/types.js";
+import { registerServiceWorker } from "./core/push.js";
 import { loadFontScale } from "./core/settings.js";
 import { renderAdmin } from "./views/admin.js";
 import { renderAuth } from "./views/auth.js";
@@ -405,6 +406,7 @@ function extractResetToken(): string | null {
 
 async function boot(): Promise<void> {
   loadFontScale();
+  void registerServiceWorker();
   pendingResetToken = extractResetToken();
   buildNav();
   updateThemeButton();

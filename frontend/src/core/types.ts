@@ -162,16 +162,15 @@ export interface RegisterResult {
 }
 
 export interface NotificationSettings {
-  provider: "max" | "telegram" | null;
-  chat_id: string | null;
   new_report: boolean;
   inactivity: boolean;
   goals: boolean;
   training: boolean;
   training_time: string;
   training_days: number[];
-  max_available: boolean;
-  telegram_available: boolean;
+  push_available: boolean;
+  push_subscriptions: number;
+  vapid_public_key: string | null;
 }
 
 export interface FriendMainMetrics {

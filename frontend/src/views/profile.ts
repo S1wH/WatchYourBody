@@ -1,4 +1,9 @@
 import { api } from "../core/api.js";
+import {
+  disablePush,
+  enablePush,
+  getPushStatus,
+} from "../core/push.js";
 import { avatarEl, viewHead } from "../ui/components.js";
 import { h } from "../core/dom.js";
 import { sexLabel } from "../core/format.js";
@@ -127,36 +132,76 @@ export function renderProfile(ctx: AppContext): HTMLElement {
     settings: NotificationSettings,
     flash = "",
   ): void => {
-    const provider = h(
-      "select",
-      { "aria-label": "Куда присылать уведомления" },
-      h("option", { value: "" }, "Выключены"),
-      h("option", { value: "max" }, "MAX"),
-      h("option", { value: "telegram" }, "Telegram"),
+    const pushStatus = h("p", { class: "notify-status" }, "Проверяем…");
+    const pushToggle = h(
+      "button",
+      { class: "btn", type: "button" },
+      "Включить push",
     );
-    provider.value = settings.provider ?? "";
-    const chatId = h("input", {
-      type: "text",
-      placeholder: "например 123456789",
-      value: settings.chat_id ?? "",
-      autocomplete: "off",
-    });
-    const hint = h("small", { class: "muted" });
-    const syncHint = (): void => {
-      if (provider.value === "max") {
-        hint.textContent = settings.max_available
-          ? "ID пользователя MAX или chat:<id> для группы."
-          : "MAX_BOT_TOKEN не задан на сервере.";
-      } else if (provider.value === "telegram") {
-        hint.textContent = settings.telegram_available
-          ? "Telegram chat_id, например из @userinfobot."
-          : "TELEGRAM_BOT_TOKEN не задан на сервере.";
-      } else {
-        hint.textContent = "Уведомления выключены.";
+    const pushTest = h(
+      "button",
+      { class: "btn", type: "button", hidden: true },
+      "Тест",
+    );
+    const pushBox = h(
+      "div",
+      { class: "notify-push" },
+      h("strong", null, "Web Push"),
+      pushStatus,
+      h("div", { class: "notify-actions" }, pushToggle, pushTest),
+    );
+
+    const refreshPush = async (): Promise<void> => {
+      const status = await getPushStatus(settings);
+      if (!status.available) {
+        pushStatus.textContent = "Push не настроен на сервере (VAPID-ключи).";
+        pushToggle.hidden = true;
+        pushTest.hidden = true;
+        return;
       }
+      if (!status.supported) {
+        pushStatus.textContent = status.reason ?? "Не поддерживается браузером.";
+        pushToggle.hidden = true;
+        pushTest.hidden = true;
+        return;
+      }
+      pushToggle.hidden = false;
+      pushToggle.textContent = status.subscribed ? "Отключить" : "Включить push";
+      pushTest.hidden = !status.subscribed;
+      pushStatus.textContent = status.subscribed
+        ? "Уведомления включены."
+        : status.permission === "denied"
+          ? "Уведомления запрещены в настройках браузера."
+          : "Уведомления выключены.";
     };
-    provider.addEventListener("change", syncHint);
-    syncHint();
+    void refreshPush();
+
+    pushToggle.addEventListener("click", async () => {
+      pushToggle.disabled = true;
+      try {
+        if (pushToggle.textContent === "Отключить") {
+          await disablePush();
+        } else if (settings.vapid_public_key) {
+          const errorText = await enablePush(settings.vapid_public_key);
+          if (errorText) pushStatus.textContent = errorText;
+        }
+        await refreshPush();
+      } finally {
+        pushToggle.disabled = false;
+      }
+    });
+    pushTest.addEventListener("click", async () => {
+      pushTest.disabled = true;
+      try {
+        const result = await api.profile.testNotification();
+        pushStatus.textContent = result.detail;
+      } catch (testError) {
+        pushStatus.textContent =
+          testError instanceof Error ? testError.message : "Не отправлено";
+      } finally {
+        pushTest.disabled = false;
+      }
+    });
 
     const eventDefs = [
       ["new_report", "Новый отчёт друга"],
@@ -225,11 +270,6 @@ export function renderProfile(ctx: AppContext): HTMLElement {
           save.disabled = true;
           try {
             const updated = await api.profile.updateNotifications({
-              provider: (provider.value || null) as
-                | "max"
-                | "telegram"
-                | null,
-              chat_id: chatId.value.trim() || null,
               new_report:
                 eventInputs.find((item) => item.key === "new_report")?.input
                   .checked ?? true,
@@ -253,23 +293,7 @@ export function renderProfile(ctx: AppContext): HTMLElement {
           }
         },
       },
-      h(
-        "div",
-        { class: "notify-grid" },
-        h(
-          "label",
-          { class: "field" },
-          h("span", null, "Куда"),
-          provider,
-          hint,
-        ),
-        h(
-          "label",
-          { class: "field" },
-          h("span", null, "ID пользователя / чата"),
-          chatId,
-        ),
-      ),
+      pushBox,
       h(
         "div",
         { class: "notify-events" },

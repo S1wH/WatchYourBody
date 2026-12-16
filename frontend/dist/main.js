@@ -4,6 +4,7 @@ import { h } from "./core/dom.js";
 import { sexLabel } from "./core/format.js";
 import { icons } from "./ui/icons.js";
 import { connectRealtime, disconnectRealtime, onChatEvent, realtimeConnected, } from "./core/realtime.js";
+import { registerServiceWorker } from "./core/push.js";
 import { loadFontScale } from "./core/settings.js";
 import { renderAdmin } from "./views/admin.js";
 import { renderAuth } from "./views/auth.js";
@@ -316,6 +317,7 @@ function extractResetToken() {
 }
 async function boot() {
     loadFontScale();
+    void registerServiceWorker();
     pendingResetToken = extractResetToken();
     buildNav();
     updateThemeButton();

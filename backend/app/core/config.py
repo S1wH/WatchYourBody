@@ -99,8 +99,13 @@ BACKUP_DIR = _resolve_path(
 )
 BACKUP_KEEP = int(os.getenv("WYB_BACKUP_KEEP", "7"))
 
-# Outgoing notifications: MAX first, Telegram as a fallback.
-MAX_BOT_TOKEN = os.getenv("MAX_BOT_TOKEN", "")
-TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+# Web Push (VAPID). Generate with backend/scripts/generate_vapid_keys.py.
+VAPID_PUBLIC_KEY = os.getenv("VAPID_PUBLIC_KEY", "")
+VAPID_PRIVATE_KEY_PATH = _resolve_path(
+    os.getenv("VAPID_PRIVATE_KEY_PATH"),
+    PROJECT_ROOT / "backend" / "data" / "vapid_private.pem",
+)
+VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "mailto:admin@example.com")
+
 TIMEZONE = os.getenv("WYB_TIMEZONE", "Europe/Moscow")
 NOTIFICATIONS_ENABLED = _flag(os.getenv("WYB_NOTIFICATIONS_ENABLED"), True)

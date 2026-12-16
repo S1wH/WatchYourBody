@@ -105,8 +105,9 @@ Copy-Item .env.example .env
 | `SMTP_USERNAME` / `SMTP_PASSWORD` | пусто | Логин и пароль приложения |
 | `SMTP_FROM` | = логин | Адрес отправителя |
 | `SMTP_STARTTLS` / `SMTP_SSL` | `true` / `false` | Способ подключения к SMTP |
-| `MAX_BOT_TOKEN` | пусто | Токен бота MAX для уведомлений |
-| `TELEGRAM_BOT_TOKEN` | пусто | Токен бота Telegram (запасной канал) |
+| `VAPID_PUBLIC_KEY` | пусто | Публичный ключ Web Push |
+| `VAPID_PRIVATE_KEY_PATH` | `backend/data/vapid_private.pem` | Приватный ключ Web Push |
+| `VAPID_SUBJECT` | `mailto:admin@example.com` | Контакт для push-сервисов |
 | `WYB_TIMEZONE` | `Europe/Moscow` | Часовой пояс напоминаний и тренировок |
 | `WYB_NOTIFICATIONS_ENABLED` | `true` | Включить фоновые напоминания |
 | `REDIS_URL` | `redis://127.0.0.1:6379/0` | Брокер и backend Celery |
@@ -139,19 +140,31 @@ python run.py backup --keep 14 --dir D:\backups\watchyourbody
 
 Восстановление: остановить приложение, распаковать нужный `*.db.gz`, открыть распакованный файл через `sqlite3` и убедиться, что данные на месте, затем заменить `WYB_DB_PATH` (старый файл сохранить). Папку с медиа чатов (`WYB_CHAT_MEDIA_DIR`) бэкапьте отдельно — она лежит вне SQLite.
 
-### Уведомления
+### Уведомления (Web Push)
 
-Поддерживаются MAX (приоритетно) и Telegram:
+Сгенерируйте VAPID-ключи:
+
+```powershell
+cd backend
+python scripts/generate_vapid_keys.py
+```
+
+Скрипт создаст `backend/data/vapid_private.pem` и выведет `VAPID_PUBLIC_KEY`. Добавьте в `.env`:
 
 ```env
-MAX_BOT_TOKEN=токен_бота_MAX
-TELEGRAM_BOT_TOKEN=токен_бота_Telegram
+VAPID_PUBLIC_KEY=...
+VAPID_PRIVATE_KEY_PATH=backend/data/vapid_private.pem
+VAPID_SUBJECT=mailto:you@example.com
 WYB_TIMEZONE=Europe/Moscow
 ```
 
-Бот MAX создаётся на [business.max.ru/self](https://business.max.ru/self) (нужен профиль организации, ИП или самозанятого — резидент РФ), там же берётся токен. Для Telegram бот создаётся через `@BotFather`, а свой `chat_id` можно узнать, например, через `@userinfobot`.
+Затем в **Профиль → Уведомления** нажмите «Включить push», отметьте события и нажмите «Тест».
 
-Затем в **Профиль → Уведомления** выберите провайдера, укажите ID пользователя/чата (для группы MAX можно указать `chat:<id>`), отметьте события и нажмите «Тест».
+Ограничения браузеров:
+- ПК и Android: Chrome/Edge/Firefox поддерживают Web Push.
+- iPhone/iPad: нужен Safari 16.4+ и установка сайта на экран «Домой»; в обычной вкладке push на iOS недоступен.
+- Нужен HTTPS (кроме localhost).
+- В России доставка push зависит от push-сервиса браузера; если она не работает, остаются in-app уведомления и email.
 
 Что приходит:
 

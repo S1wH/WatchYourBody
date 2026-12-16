@@ -183,6 +183,14 @@ export const api = {
                 ...jsonInit(payload, "PUT"),
             });
         },
+        subscribePush(payload) {
+            return request("/api/profile/notifications/subscribe", {
+                ...jsonInit(payload),
+            });
+        },
+        unsubscribePush(endpoint) {
+            return request("/api/profile/notifications/subscribe", { ...jsonInit({ endpoint }, "DELETE") });
+        },
         testNotification() {
             return request("/api/profile/notifications/test", {
                 method: "POST",

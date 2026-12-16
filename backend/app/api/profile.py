@@ -19,16 +19,23 @@ from ..core.auth import (
     valid_email,
     verify_password,
 )
-from ..core.config import DEV_MODE, MAX_BOT_TOKEN, TELEGRAM_BOT_TOKEN
+from ..core.config import DEV_MODE, VAPID_PUBLIC_KEY
 from ..core.rate_limit import check as check_rate_limit
 from ..services.mailer import send_verification_email
 from ..services.notifications import send_test_notification
+from ..services.web_push import (
+    PushEndpointError,
+    push_available,
+    validate_endpoint,
+)
 from .schemas import (
     GoalsIn,
     NotificationSettingsIn,
     NotificationSettingsOut,
     ProfileUpdateIn,
     ProfileUpdateResult,
+    PushEndpointIn,
+    PushSubscriptionIn,
     UserOut,
 )
 
@@ -127,16 +134,15 @@ def update_goals(
 
 def _notification_settings(user: dict) -> dict:
     return {
-        "provider": user.get("notify_provider"),
-        "chat_id": user.get("notify_chat_id"),
         "new_report": bool(user.get("notify_new_report", 1)),
         "inactivity": bool(user.get("notify_inactivity", 1)),
         "goals": bool(user.get("notify_goals", 1)),
         "training": bool(user.get("notify_training", 1)),
         "training_time": user.get("training_time") or "09:00",
         "training_days": db.training_days(user["id"]),
-        "max_available": bool(MAX_BOT_TOKEN),
-        "telegram_available": bool(TELEGRAM_BOT_TOKEN),
+        "push_available": push_available(),
+        "push_subscriptions": db.count_push_subscriptions(user["id"]),
+        "vapid_public_key": VAPID_PUBLIC_KEY or None,
     }
 
 
@@ -151,13 +157,6 @@ def update_notifications(
     user: dict = Depends(get_current_user),
 ) -> dict:
     check_rate_limit(f"notifications:{user['id']}", 30, 300)
-    provider = payload.provider or None
-    if provider not in {None, "max", "telegram"}:
-        raise HTTPException(status_code=400, detail="Провайдер: max, telegram или пусто")
-    chat_id = (payload.chat_id or "").strip() or None
-    if provider is not None and chat_id is None:
-        raise HTTPException(status_code=400, detail="Укажите ID чата или пользователя")
-
     try:
         hours, minutes = (int(part) for part in payload.training_time.split(":"))
         if not (0 <= hours < 24 and 0 <= minutes < 60):
@@ -169,8 +168,6 @@ def update_notifications(
 
     updated = db.set_notification_settings(
         user["id"],
-        provider=provider,
-        chat_id=chat_id,
         new_report=payload.new_report,
         inactivity=payload.inactivity,
         goals=payload.goals,
@@ -181,13 +178,49 @@ def update_notifications(
     return _notification_settings(updated)
 
 
+@router.post("/notifications/subscribe", response_model=NotificationSettingsOut)
+def subscribe_push(
+    payload: PushSubscriptionIn,
+    request: Request,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    check_rate_limit(f"push-subscribe:{user['id']}", 20, 300)
+    endpoint = payload.endpoint.strip()
+    try:
+        validate_endpoint(endpoint)
+    except PushEndpointError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    p256dh = (payload.keys.get("p256dh") or "").strip()
+    auth_key = (payload.keys.get("auth") or "").strip()
+    if not p256dh or not auth_key:
+        raise HTTPException(status_code=400, detail="Некорректная push-подписка")
+    db.upsert_push_subscription(
+        user["id"],
+        endpoint,
+        p256dh,
+        auth_key,
+        request.headers.get("user-agent"),
+    )
+    return _notification_settings(db.get_user_by_id(user["id"]))
+
+
+@router.delete("/notifications/subscribe", response_model=NotificationSettingsOut)
+def unsubscribe_push(
+    payload: PushEndpointIn,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    check_rate_limit(f"push-unsubscribe:{user['id']}", 20, 300)
+    db.delete_push_subscription(user["id"], payload.endpoint.strip())
+    return _notification_settings(db.get_user_by_id(user["id"]))
+
+
 @router.post("/notifications/test")
 def test_notifications(user: dict = Depends(get_current_user)) -> dict:
     check_rate_limit(f"notify-test:{user['id']}", 5, 300)
     if not send_test_notification(user["id"]):
         raise HTTPException(
             status_code=400,
-            detail="Не удалось отправить. Проверьте провайдера, ID и токен бота.",
+            detail="Не удалось отправить. Включите push-уведомления в браузере.",
         )
     return {"detail": "Тестовое уведомление отправлено"}
 

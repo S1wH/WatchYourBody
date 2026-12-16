@@ -235,12 +235,26 @@ export const api = {
     updateNotifications(
       payload: Omit<
         NotificationSettings,
-        "max_available" | "telegram_available"
+        "push_available" | "push_subscriptions" | "vapid_public_key"
       >,
     ): Promise<NotificationSettings> {
       return request<NotificationSettings>("/api/profile/notifications", {
         ...jsonInit(payload, "PUT"),
       });
+    },
+    subscribePush(payload: {
+      endpoint: string;
+      keys: Record<string, string>;
+    }): Promise<NotificationSettings> {
+      return request<NotificationSettings>("/api/profile/notifications/subscribe", {
+        ...jsonInit(payload),
+      });
+    },
+    unsubscribePush(endpoint: string): Promise<NotificationSettings> {
+      return request<NotificationSettings>(
+        "/api/profile/notifications/subscribe",
+        { ...jsonInit({ endpoint }, "DELETE") },
+      );
     },
     testNotification(): Promise<{ detail: string }> {
       return request<{ detail: string }>("/api/profile/notifications/test", {

@@ -82,8 +82,6 @@ class GoalsIn(BaseModel):
 
 
 class NotificationSettingsIn(BaseModel):
-    provider: str | None = None
-    chat_id: str | None = Field(default=None, max_length=64)
     new_report: bool = True
     inactivity: bool = True
     goals: bool = True
@@ -92,9 +90,19 @@ class NotificationSettingsIn(BaseModel):
     training_days: list[int] = Field(default_factory=list, max_length=7)
 
 
+class PushSubscriptionIn(BaseModel):
+    endpoint: str = Field(max_length=2000)
+    keys: dict[str, str] = Field(default_factory=dict)
+
+
+class PushEndpointIn(BaseModel):
+    endpoint: str = Field(max_length=2000)
+
+
 class NotificationSettingsOut(NotificationSettingsIn):
-    max_available: bool = False
-    telegram_available: bool = False
+    push_available: bool = False
+    push_subscriptions: int = 0
+    vapid_public_key: str | None = None
 
 
 class ProfileUpdateResult(BaseModel):

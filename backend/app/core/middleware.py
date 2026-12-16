@@ -27,7 +27,7 @@ CSP = (
     "connect-src 'self' ws: wss:; "
     "font-src 'self'; "
     "media-src 'self'; "
-    "worker-src 'none'"
+    "worker-src 'self'"
 )
 
 

@@ -154,6 +154,19 @@ CREATE TABLE IF NOT EXISTS notification_log (
     UNIQUE (user_id, kind, dedupe_key)
 );
 
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    endpoint     TEXT NOT NULL UNIQUE,
+    p256dh       TEXT NOT NULL,
+    auth         TEXT NOT NULL,
+    user_agent   TEXT,
+    created_at   TEXT NOT NULL,
+    last_used_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user
+    ON push_subscriptions (user_id);
+
 CREATE TABLE IF NOT EXISTS friendships (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     requester_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -514,8 +527,6 @@ def set_user_goals(
 def set_notification_settings(
     user_id: int,
     *,
-    provider: str | None,
-    chat_id: str | None,
     new_report: bool,
     inactivity: bool,
     goals: bool,
@@ -526,9 +537,7 @@ def set_notification_settings(
         conn.execute(
             """
             UPDATE users
-               SET notify_provider = ?,
-                   notify_chat_id = ?,
-                   notify_new_report = ?,
+               SET notify_new_report = ?,
                    notify_inactivity = ?,
                    notify_goals = ?,
                    notify_training = ?,
@@ -536,8 +545,6 @@ def set_notification_settings(
              WHERE id = ?
             """,
             (
-                provider,
-                chat_id,
                 1 if new_report else 0,
                 1 if inactivity else 0,
                 1 if goals else 0,
@@ -573,13 +580,75 @@ def list_notification_recipients() -> list[dict[str, Any]]:
     with connect() as conn:
         rows = conn.execute(
             """
-            SELECT * FROM users
-             WHERE notify_provider IN ('max', 'telegram')
-               AND notify_chat_id IS NOT NULL
-               AND notify_chat_id <> ''
+            SELECT DISTINCT u.*
+              FROM users u
+              JOIN push_subscriptions p ON p.user_id = u.id
             """
         ).fetchall()
     return [dict(row) for row in rows]
+
+
+def upsert_push_subscription(
+    user_id: int,
+    endpoint: str,
+    p256dh: str,
+    auth_key: str,
+    user_agent: str | None,
+) -> None:
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO push_subscriptions
+                (user_id, endpoint, p256dh, auth, user_agent, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(endpoint) DO UPDATE SET
+                user_id = excluded.user_id,
+                p256dh = excluded.p256dh,
+                auth = excluded.auth,
+                user_agent = excluded.user_agent
+            """,
+            (user_id, endpoint, p256dh, auth_key, user_agent, _now()),
+        )
+
+
+def delete_push_subscription(user_id: int, endpoint: str) -> bool:
+    with connect() as conn:
+        cursor = conn.execute(
+            "DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?",
+            (user_id, endpoint),
+        )
+    return cursor.rowcount > 0
+
+
+def delete_push_subscription_by_endpoint(endpoint: str) -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM push_subscriptions WHERE endpoint = ?", (endpoint,))
+
+
+def list_push_subscriptions(user_id: int) -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM push_subscriptions WHERE user_id = ? ORDER BY id",
+            (user_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def count_push_subscriptions(user_id: int) -> int:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+    return int(row["n"]) if row else 0
+
+
+def touch_push_subscription(endpoint: str) -> None:
+    with connect() as conn:
+        conn.execute(
+            "UPDATE push_subscriptions SET last_used_at = ? WHERE endpoint = ?",
+            (_now(), endpoint),
+        )
 
 
 def claim_notification(user_id: int, kind: str, dedupe_key: str) -> bool:

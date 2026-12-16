@@ -153,6 +153,14 @@ if FRONTEND_DIR.is_dir() and (FRONTEND_DIR / "index.html").is_file():
     def frontend_theme() -> FileResponse:
         return _frontend_file("theme-init.js")
 
+    @app.get("/sw.js", include_in_schema=False)
+    def frontend_service_worker() -> FileResponse:
+        return _frontend_file("sw.js")
+
+    @app.get("/manifest.webmanifest", include_in_schema=False)
+    def frontend_manifest() -> FileResponse:
+        return _frontend_file("manifest.webmanifest")
+
     @app.get("/favicon.svg", include_in_schema=False)
     def frontend_favicon() -> FileResponse:
         return _frontend_file("favicon.svg")
