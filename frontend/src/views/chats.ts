@@ -691,27 +691,22 @@ export function renderChats(ctx: AppContext): HTMLElement {
     const mediaDuration = (): number =>
       Number.isFinite(video.duration) ? video.duration : knownDuration;
 
-    const currentLabel = h("span", { class: "chat-note-time" }, "00:00");
-    const totalLabel = h(
-      "span",
-      { class: "chat-note-time" },
-      formatClock(knownDuration),
-    );
+    const currentLabel = h("span", null, "00:00");
+    const totalLabel = h("span", null, formatClock(knownDuration));
     const playBadge = h("span", { class: "chat-note-play", html: icons.play });
-    const muteButton = h("button", {
-      class: "chat-note-mute",
-      type: "button",
-      "aria-label": "Выключить звук",
-      html: icons.volume,
-    });
 
     const stage = h(
       "div",
       { class: "chat-video-note-stage" },
       video,
       playBadge,
-      h("div", { class: "chat-note-overlay" }, currentLabel, totalLabel),
-      muteButton,
+    );
+    const caption = h(
+      "div",
+      { class: "chat-note-caption" },
+      currentLabel,
+      h("span", { class: "chat-note-sep" }, "·"),
+      totalLabel,
     );
 
     const paint = (): void => {
@@ -721,22 +716,12 @@ export function renderChats(ctx: AppContext): HTMLElement {
       currentLabel.textContent = formatClock(video.currentTime);
     };
 
-    stage.addEventListener("click", (event) => {
-      if ((event.target as Element).closest(".chat-note-mute")) return;
+    stage.addEventListener("click", () => {
       if (video.paused) {
         void video.play().catch(() => undefined);
       } else {
         video.pause();
       }
-    });
-    muteButton.addEventListener("click", (event) => {
-      event.stopPropagation();
-      video.muted = !video.muted;
-      muteButton.innerHTML = video.muted ? icons.volumeOff : icons.volume;
-      muteButton.setAttribute(
-        "aria-label",
-        video.muted ? "Включить звук" : "Выключить звук",
-      );
     });
 
     const stop = (): void => video.pause();
@@ -765,7 +750,12 @@ export function renderChats(ctx: AppContext): HTMLElement {
       ),
     );
 
-    return h("div", { class: "chat-video-note-wrap" }, ring, stage);
+    return h(
+      "div",
+      { class: "chat-video-note-wrap" },
+      h("div", { class: "chat-note-circle" }, ring, stage),
+      caption,
+    );
   }
 
   function audioNode(attachment: ChatAttachment): HTMLElement {

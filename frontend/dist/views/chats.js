@@ -523,37 +523,24 @@ export function renderChats(ctx) {
         progress.style.strokeDashoffset = String(circumference);
         const knownDuration = (attachment.duration_ms ?? 0) / 1000;
         const mediaDuration = () => Number.isFinite(video.duration) ? video.duration : knownDuration;
-        const currentLabel = h("span", { class: "chat-note-time" }, "00:00");
-        const totalLabel = h("span", { class: "chat-note-time" }, formatClock(knownDuration));
+        const currentLabel = h("span", null, "00:00");
+        const totalLabel = h("span", null, formatClock(knownDuration));
         const playBadge = h("span", { class: "chat-note-play", html: icons.play });
-        const muteButton = h("button", {
-            class: "chat-note-mute",
-            type: "button",
-            "aria-label": "Выключить звук",
-            html: icons.volume,
-        });
-        const stage = h("div", { class: "chat-video-note-stage" }, video, playBadge, h("div", { class: "chat-note-overlay" }, currentLabel, totalLabel), muteButton);
+        const stage = h("div", { class: "chat-video-note-stage" }, video, playBadge);
+        const caption = h("div", { class: "chat-note-caption" }, currentLabel, h("span", { class: "chat-note-sep" }, "·"), totalLabel);
         const paint = () => {
             const duration = mediaDuration();
             const ratio = duration > 0 ? Math.min(1, video.currentTime / duration) : 0;
             progress.style.strokeDashoffset = String(circumference * (1 - ratio));
             currentLabel.textContent = formatClock(video.currentTime);
         };
-        stage.addEventListener("click", (event) => {
-            if (event.target.closest(".chat-note-mute"))
-                return;
+        stage.addEventListener("click", () => {
             if (video.paused) {
                 void video.play().catch(() => undefined);
             }
             else {
                 video.pause();
             }
-        });
-        muteButton.addEventListener("click", (event) => {
-            event.stopPropagation();
-            video.muted = !video.muted;
-            muteButton.innerHTML = video.muted ? icons.volumeOff : icons.volume;
-            muteButton.setAttribute("aria-label", video.muted ? "Включить звук" : "Выключить звук");
         });
         const stop = () => video.pause();
         video.addEventListener("loadedmetadata", () => {
@@ -576,7 +563,7 @@ export function renderChats(ctx) {
             paint();
         });
         video.addEventListener("error", () => ctx.toast("Не удалось воспроизвести кружок: формат не поддерживается браузером.", "error"));
-        return h("div", { class: "chat-video-note-wrap" }, ring, stage);
+        return h("div", { class: "chat-video-note-wrap" }, h("div", { class: "chat-note-circle" }, ring, stage), caption);
     }
     function audioNode(attachment) {
         const audio = h("audio", {

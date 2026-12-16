@@ -3582,32 +3582,62 @@ svg {
 
 .font-scale {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-direction: column;
+  gap: 8px;
+  width: min(100%, 360px);
 }
 
-.font-option {
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--muted);
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+.font-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
 }
 
-.font-option:hover {
-  border-color: var(--border-strong);
+.font-value {
   color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
-.font-option.active {
-  border-color: transparent;
+.font-slider {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  accent-color: var(--accent);
+  cursor: pointer;
+  appearance: none;
+}
+
+.font-slider::-webkit-slider-thumb {
+  width: 18px;
+  height: 18px;
+  border: 3px solid var(--surface);
+  border-radius: 50%;
   background: var(--accent);
-  color: var(--accent-ink);
+  box-shadow: 0 0 0 1px var(--border);
+  cursor: pointer;
+  appearance: none;
+}
+
+.font-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 3px solid var(--surface);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--border);
+  cursor: pointer;
+}
+
+.font-preview {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 12.5px;
 }
 
 .admin-layout {
@@ -4464,6 +4494,14 @@ body.chat-page .chat-layout {
 }
 
 .chat-video-note-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 206px;
+}
+
+.chat-note-circle {
   position: relative;
   display: grid;
   place-items: center;
@@ -4539,43 +4577,17 @@ body.chat-page .chat-layout {
   margin-left: 3px;
 }
 
-.chat-note-overlay {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
-  left: 10px;
+.chat-note-caption {
   display: flex;
-  justify-content: space-between;
-  pointer-events: none;
-}
-
-.chat-note-time {
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
   font-size: 9.5px;
   font-variant-numeric: tabular-nums;
 }
 
-.chat-note-mute {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.45);
-  color: #fff;
-  cursor: pointer;
-}
-
-.chat-note-mute svg {
-  width: 15px;
-  height: 15px;
+.chat-note-sep {
+  opacity: 0.6;
 }
 
 .record-button,

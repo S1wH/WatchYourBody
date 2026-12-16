@@ -3,7 +3,9 @@ import { avatarEl, viewHead } from "../ui/components.js";
 import { h } from "../core/dom.js";
 import { sexLabel } from "../core/format.js";
 import {
-  FONT_SCALES,
+  FONT_SCALE_MAX,
+  FONT_SCALE_MIN,
+  FONT_SCALE_STEP,
   applyFontScale,
   currentFontScale,
 } from "../core/settings.js";
@@ -269,25 +271,25 @@ export function renderProfile(ctx: AppContext): HTMLElement {
     saveButton,
   );
 
-  const fontButtons = FONT_SCALES.map((option) =>
-    h(
-      "button",
-      {
-        type: "button",
-        class: `font-option${currentFontScale() === option.value ? " active" : ""}`,
-        onclick: () => {
-          applyFontScale(option.value);
-          fontButtons.forEach((button, index) => {
-            button.classList.toggle(
-              "active",
-              FONT_SCALES[index].value === option.value,
-            );
-          });
-        },
-      },
-      option.label,
-    ),
+  const fontValue = h(
+    "output",
+    { class: "font-value" },
+    `${Math.round(currentFontScale() * 100)}%`,
   );
+  const fontSlider = h("input", {
+    type: "range",
+    class: "font-slider",
+    min: String(FONT_SCALE_MIN),
+    max: String(FONT_SCALE_MAX),
+    step: String(FONT_SCALE_STEP),
+    value: String(currentFontScale()),
+    "aria-label": "Размер шрифта",
+    oninput: (event: Event) => {
+      const value = Number((event.target as HTMLInputElement).value);
+      applyFontScale(value);
+      fontValue.textContent = `${Math.round(value * 100)}%`;
+    },
+  });
 
   return h(
     "section",
@@ -340,8 +342,20 @@ export function renderProfile(ctx: AppContext): HTMLElement {
           ),
           h(
             "div",
-            { class: "font-scale", role: "group", "aria-label": "Размер шрифта" },
-            ...fontButtons,
+            { class: "font-scale" },
+            h(
+              "div",
+              { class: "font-slider-head" },
+              h("span", { class: "muted" }, "Меньше"),
+              fontValue,
+              h("span", { class: "muted" }, "Больше"),
+            ),
+            fontSlider,
+            h(
+              "p",
+              { class: "font-preview" },
+              "Пример: «Сегодня · Проверка связи · 11:58»",
+            ),
           ),
         ),
       ),

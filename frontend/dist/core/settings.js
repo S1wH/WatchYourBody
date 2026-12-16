@@ -1,14 +1,15 @@
 const FONT_SCALE_KEY = "wyb-font-scale";
-export const FONT_SCALES = [
-    { value: 1, label: "Обычный" },
-    { value: 1.08, label: "Крупный" },
-    { value: 1.16, label: "Очень крупный" },
-];
-function isSupported(value) {
-    return FONT_SCALES.some((option) => option.value === value);
+export const FONT_SCALE_MIN = 0.9;
+export const FONT_SCALE_MAX = 1.3;
+export const FONT_SCALE_STEP = 0.02;
+export function clampFontScale(value) {
+    if (!Number.isFinite(value))
+        return 1;
+    const clamped = Math.min(FONT_SCALE_MAX, Math.max(FONT_SCALE_MIN, value));
+    return Math.round(clamped * 100) / 100;
 }
 export function applyFontScale(value) {
-    const scale = isSupported(value) ? value : 1;
+    const scale = clampFontScale(value);
     document.documentElement.style.setProperty("--font-scale", String(scale));
     try {
         localStorage.setItem(FONT_SCALE_KEY, String(scale));
@@ -19,20 +20,20 @@ export function applyFontScale(value) {
 }
 export function currentFontScale() {
     const raw = document.documentElement.style.getPropertyValue("--font-scale");
-    const value = Number(raw);
-    return isSupported(value) ? value : 1;
+    return clampFontScale(raw ? Number(raw) : 1);
 }
 export function loadFontScale() {
     let value = 1;
     try {
         const stored = Number(localStorage.getItem(FONT_SCALE_KEY));
-        if (isSupported(stored))
+        if (Number.isFinite(stored) && stored > 0)
             value = stored;
     }
     catch {
         // Keep the default.
     }
-    document.documentElement.style.setProperty("--font-scale", String(value));
-    return value;
+    const scale = clampFontScale(value);
+    document.documentElement.style.setProperty("--font-scale", String(scale));
+    return scale;
 }
 //# sourceMappingURL=settings.js.map

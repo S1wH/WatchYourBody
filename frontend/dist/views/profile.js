@@ -2,7 +2,7 @@ import { api } from "../core/api.js";
 import { avatarEl, viewHead } from "../ui/components.js";
 import { h } from "../core/dom.js";
 import { sexLabel } from "../core/format.js";
-import { FONT_SCALES, applyFontScale, currentFontScale, } from "../core/settings.js";
+import { FONT_SCALE_MAX, FONT_SCALE_MIN, FONT_SCALE_STEP, applyFontScale, currentFontScale, } from "../core/settings.js";
 const SEX_OPTIONS = [
     { value: "male", label: "Мужской", symbol: "♂" },
     { value: "female", label: "Женский", symbol: "♀" },
@@ -179,16 +179,21 @@ export function renderProfile(ctx) {
             }
         },
     }, h("label", { class: "field" }, h("span", null, "Почта"), emailInput, h("span", { class: "profile-email-line" }, emailStatus, resendButton)), h("label", { class: "field" }, h("span", null, "Текущий пароль"), currentPasswordInput, h("small", { class: "muted" }, "Нужен только для смены почты.")), h("label", { class: "field" }, h("span", null, "Дата рождения"), birthDateInput, h("small", { class: "muted" }, "Используется в профиле и расчётах возраста.")), h("div", { class: "field" }, h("span", null, "Пол"), sexChoice, h("small", { class: "muted" }, "Пол определяет схему тела: мужскую или женскую.")), error, notice, saveButton);
-    const fontButtons = FONT_SCALES.map((option) => h("button", {
-        type: "button",
-        class: `font-option${currentFontScale() === option.value ? " active" : ""}`,
-        onclick: () => {
-            applyFontScale(option.value);
-            fontButtons.forEach((button, index) => {
-                button.classList.toggle("active", FONT_SCALES[index].value === option.value);
-            });
+    const fontValue = h("output", { class: "font-value" }, `${Math.round(currentFontScale() * 100)}%`);
+    const fontSlider = h("input", {
+        type: "range",
+        class: "font-slider",
+        min: String(FONT_SCALE_MIN),
+        max: String(FONT_SCALE_MAX),
+        step: String(FONT_SCALE_STEP),
+        value: String(currentFontScale()),
+        "aria-label": "Размер шрифта",
+        oninput: (event) => {
+            const value = Number(event.target.value);
+            applyFontScale(value);
+            fontValue.textContent = `${Math.round(value * 100)}%`;
         },
-    }, option.label));
-    return h("section", { class: "view" }, viewHead("Аккаунт", "Профиль"), h("div", { class: "profile-layout" }, h("article", { class: "card profile-card" }, h("div", { class: "profile-identity" }, avatarBox, h("div", { class: "profile-identity-copy" }, identityName, identityEmail, sexBadge)), h("div", { class: "profile-avatar-actions" }, avatarButton, fileInput, h("p", { class: "hint muted" }, "JPG, PNG или WebP, до 15 МБ")), h("div", { class: "profile-divider" }), form), h("aside", { class: "settings-card card" }, h("h2", null, "Настройки"), h("div", { class: "settings-row" }, h("div", null, h("strong", null, "Размер шрифта"), h("p", { class: "muted" }, "Крупнее текст в приложении. Настройка сохраняется в браузере.")), h("div", { class: "font-scale", role: "group", "aria-label": "Размер шрифта" }, ...fontButtons)))));
+    });
+    return h("section", { class: "view" }, viewHead("Аккаунт", "Профиль"), h("div", { class: "profile-layout" }, h("article", { class: "card profile-card" }, h("div", { class: "profile-identity" }, avatarBox, h("div", { class: "profile-identity-copy" }, identityName, identityEmail, sexBadge)), h("div", { class: "profile-avatar-actions" }, avatarButton, fileInput, h("p", { class: "hint muted" }, "JPG, PNG или WebP, до 15 МБ")), h("div", { class: "profile-divider" }), form), h("aside", { class: "settings-card card" }, h("h2", null, "Настройки"), h("div", { class: "settings-row" }, h("div", null, h("strong", null, "Размер шрифта"), h("p", { class: "muted" }, "Крупнее текст в приложении. Настройка сохраняется в браузере.")), h("div", { class: "font-scale" }, h("div", { class: "font-slider-head" }, h("span", { class: "muted" }, "Меньше"), fontValue, h("span", { class: "muted" }, "Больше")), fontSlider, h("p", { class: "font-preview" }, "Пример: «Сегодня · Проверка связи · 11:58»"))))));
 }
 //# sourceMappingURL=profile.js.map
