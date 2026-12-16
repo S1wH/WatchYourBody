@@ -98,3 +98,9 @@ BACKUP_DIR = _resolve_path(
     DB_PATH.parent / "backups",
 )
 BACKUP_KEEP = int(os.getenv("WYB_BACKUP_KEEP", "7"))
+
+# Outgoing notifications: MAX first, Telegram as a fallback.
+MAX_BOT_TOKEN = os.getenv("MAX_BOT_TOKEN", "")
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+TIMEZONE = os.getenv("WYB_TIMEZONE", "Europe/Moscow")
+NOTIFICATIONS_ENABLED = _flag(os.getenv("WYB_NOTIFICATIONS_ENABLED"), True)

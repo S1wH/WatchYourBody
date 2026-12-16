@@ -19,10 +19,18 @@ from ..core.auth import (
     valid_email,
     verify_password,
 )
-from ..core.config import DEV_MODE
+from ..core.config import DEV_MODE, MAX_BOT_TOKEN, TELEGRAM_BOT_TOKEN
 from ..core.rate_limit import check as check_rate_limit
 from ..services.mailer import send_verification_email
-from .schemas import GoalsIn, ProfileUpdateIn, ProfileUpdateResult, UserOut
+from ..services.notifications import send_test_notification
+from .schemas import (
+    GoalsIn,
+    NotificationSettingsIn,
+    NotificationSettingsOut,
+    ProfileUpdateIn,
+    ProfileUpdateResult,
+    UserOut,
+)
 
 router = APIRouter(prefix="/profile", tags=["profile"])
 
@@ -115,6 +123,73 @@ def update_goals(
         payload.muscle_mass_kg,
     )
     return public_user(updated)
+
+
+def _notification_settings(user: dict) -> dict:
+    return {
+        "provider": user.get("notify_provider"),
+        "chat_id": user.get("notify_chat_id"),
+        "new_report": bool(user.get("notify_new_report", 1)),
+        "inactivity": bool(user.get("notify_inactivity", 1)),
+        "goals": bool(user.get("notify_goals", 1)),
+        "training": bool(user.get("notify_training", 1)),
+        "training_time": user.get("training_time") or "09:00",
+        "training_days": db.training_days(user["id"]),
+        "max_available": bool(MAX_BOT_TOKEN),
+        "telegram_available": bool(TELEGRAM_BOT_TOKEN),
+    }
+
+
+@router.get("/notifications", response_model=NotificationSettingsOut)
+def notifications(user: dict = Depends(get_current_user)) -> dict:
+    return _notification_settings(user)
+
+
+@router.put("/notifications", response_model=NotificationSettingsOut)
+def update_notifications(
+    payload: NotificationSettingsIn,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    check_rate_limit(f"notifications:{user['id']}", 30, 300)
+    provider = payload.provider or None
+    if provider not in {None, "max", "telegram"}:
+        raise HTTPException(status_code=400, detail="Провайдер: max, telegram или пусто")
+    chat_id = (payload.chat_id or "").strip() or None
+    if provider is not None and chat_id is None:
+        raise HTTPException(status_code=400, detail="Укажите ID чата или пользователя")
+
+    try:
+        hours, minutes = (int(part) for part in payload.training_time.split(":"))
+        if not (0 <= hours < 24 and 0 <= minutes < 60):
+            raise ValueError
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Время в формате ЧЧ:ММ") from exc
+    if any(day < 0 or day > 6 for day in payload.training_days):
+        raise HTTPException(status_code=400, detail="День недели: 0–6")
+
+    updated = db.set_notification_settings(
+        user["id"],
+        provider=provider,
+        chat_id=chat_id,
+        new_report=payload.new_report,
+        inactivity=payload.inactivity,
+        goals=payload.goals,
+        training=payload.training,
+        training_time=f"{hours:02d}:{minutes:02d}",
+    )
+    db.set_training_days(user["id"], payload.training_days)
+    return _notification_settings(updated)
+
+
+@router.post("/notifications/test")
+def test_notifications(user: dict = Depends(get_current_user)) -> dict:
+    check_rate_limit(f"notify-test:{user['id']}", 5, 300)
+    if not send_test_notification(user["id"]):
+        raise HTTPException(
+            status_code=400,
+            detail="Не удалось отправить. Проверьте провайдера, ID и токен бота.",
+        )
+    return {"detail": "Тестовое уведомление отправлено"}
 
 
 @router.post("/avatar", response_model=UserOut)

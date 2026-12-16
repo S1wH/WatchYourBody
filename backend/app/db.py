@@ -26,6 +26,13 @@ CREATE TABLE IF NOT EXISTS users (
     goal_weight_kg          REAL,
     goal_body_fat_pct       REAL,
     goal_muscle_mass_kg     REAL,
+    notify_provider         TEXT,
+    notify_chat_id          TEXT,
+    notify_new_report       INTEGER NOT NULL DEFAULT 1,
+    notify_inactivity       INTEGER NOT NULL DEFAULT 1,
+    notify_goals            INTEGER NOT NULL DEFAULT 1,
+    notify_training         INTEGER NOT NULL DEFAULT 1,
+    training_time           TEXT NOT NULL DEFAULT '09:00',
     friend_code             TEXT NOT NULL UNIQUE,
     email_verified          INTEGER NOT NULL DEFAULT 0,
     verification_token_hash TEXT,
@@ -130,6 +137,21 @@ CREATE TABLE IF NOT EXISTS chat_message_hides (
     user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     hidden_at  TEXT NOT NULL,
     PRIMARY KEY (message_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS training_days (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    weekday INTEGER NOT NULL,
+    PRIMARY KEY (user_id, weekday)
+);
+
+CREATE TABLE IF NOT EXISTS notification_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL,
+    dedupe_key TEXT NOT NULL,
+    sent_at    TEXT NOT NULL,
+    UNIQUE (user_id, kind, dedupe_key)
 );
 
 CREATE TABLE IF NOT EXISTS friendships (
@@ -264,6 +286,17 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE users ADD COLUMN goal_body_fat_pct REAL")
     if "goal_muscle_mass_kg" not in user_columns:
         conn.execute("ALTER TABLE users ADD COLUMN goal_muscle_mass_kg REAL")
+    for column, definition in (
+        ("notify_provider", "TEXT"),
+        ("notify_chat_id", "TEXT"),
+        ("notify_new_report", "INTEGER NOT NULL DEFAULT 1"),
+        ("notify_inactivity", "INTEGER NOT NULL DEFAULT 1"),
+        ("notify_goals", "INTEGER NOT NULL DEFAULT 1"),
+        ("notify_training", "INTEGER NOT NULL DEFAULT 1"),
+        ("training_time", "TEXT NOT NULL DEFAULT '09:00'"),
+    ):
+        if column not in user_columns:
+            conn.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
     if "is_admin" not in user_columns:
         conn.execute("ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0")
     if "password_reset_token_hash" not in user_columns:
@@ -476,6 +509,91 @@ def set_user_goals(
         row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     assert row is not None
     return dict(row)
+
+
+def set_notification_settings(
+    user_id: int,
+    *,
+    provider: str | None,
+    chat_id: str | None,
+    new_report: bool,
+    inactivity: bool,
+    goals: bool,
+    training: bool,
+    training_time: str,
+) -> dict[str, Any]:
+    with connect() as conn:
+        conn.execute(
+            """
+            UPDATE users
+               SET notify_provider = ?,
+                   notify_chat_id = ?,
+                   notify_new_report = ?,
+                   notify_inactivity = ?,
+                   notify_goals = ?,
+                   notify_training = ?,
+                   training_time = ?
+             WHERE id = ?
+            """,
+            (
+                provider,
+                chat_id,
+                1 if new_report else 0,
+                1 if inactivity else 0,
+                1 if goals else 0,
+                1 if training else 0,
+                training_time,
+                user_id,
+            ),
+        )
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    assert row is not None
+    return dict(row)
+
+
+def set_training_days(user_id: int, weekdays: list[int]) -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM training_days WHERE user_id = ?", (user_id,))
+        conn.executemany(
+            "INSERT INTO training_days (user_id, weekday) VALUES (?, ?)",
+            [(user_id, day) for day in sorted(set(weekdays)) if 0 <= day <= 6],
+        )
+
+
+def training_days(user_id: int) -> list[int]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT weekday FROM training_days WHERE user_id = ? ORDER BY weekday",
+            (user_id,),
+        ).fetchall()
+    return [int(row["weekday"]) for row in rows]
+
+
+def list_notification_recipients() -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM users
+             WHERE notify_provider IN ('max', 'telegram')
+               AND notify_chat_id IS NOT NULL
+               AND notify_chat_id <> ''
+            """
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def claim_notification(user_id: int, kind: str, dedupe_key: str) -> bool:
+    """Reserve one notification so it is sent at most once."""
+    with connect() as conn:
+        cursor = conn.execute(
+            """
+            INSERT OR IGNORE INTO notification_log
+                (user_id, kind, dedupe_key, sent_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (user_id, kind, dedupe_key, _now()),
+        )
+        return cursor.rowcount > 0
 
 
 def set_user_email(user_id: int, email: str) -> dict[str, Any]:

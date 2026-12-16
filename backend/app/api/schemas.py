@@ -81,6 +81,22 @@ class GoalsIn(BaseModel):
     muscle_mass_kg: float | None = Field(default=None, ge=0, le=300)
 
 
+class NotificationSettingsIn(BaseModel):
+    provider: str | None = None
+    chat_id: str | None = Field(default=None, max_length=64)
+    new_report: bool = True
+    inactivity: bool = True
+    goals: bool = True
+    training: bool = True
+    training_time: str = Field(default="09:00", max_length=5)
+    training_days: list[int] = Field(default_factory=list, max_length=7)
+
+
+class NotificationSettingsOut(NotificationSettingsIn):
+    max_available: bool = False
+    telegram_available: bool = False
+
+
 class ProfileUpdateResult(BaseModel):
     user: UserOut
     email_changed: bool = False

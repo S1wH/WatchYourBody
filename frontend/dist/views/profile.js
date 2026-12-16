@@ -54,6 +54,127 @@ export function renderProfile(ctx) {
         });
     };
     const saveButton = h("button", { class: "btn btn-primary", type: "submit" }, "Сохранить");
+    const notifyBox = h("div", { class: "notify-box" }, h("p", { class: "muted" }, "Загружаем…"));
+    const notificationsCard = h("section", { class: "settings-card card" }, h("h2", null, "Уведомления"), notifyBox);
+    const WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+    const loadNotifications = async () => {
+        try {
+            renderNotifications(await api.profile.notifications());
+        }
+        catch (loadError) {
+            notifyBox.replaceChildren(h("p", { class: "profile-error" }, loadError instanceof Error
+                ? loadError.message
+                : "Не удалось загрузить настройки"));
+        }
+    };
+    const renderNotifications = (settings, flash = "") => {
+        const provider = h("select", { "aria-label": "Куда присылать уведомления" }, h("option", { value: "" }, "Выключены"), h("option", { value: "max" }, "MAX"), h("option", { value: "telegram" }, "Telegram"));
+        provider.value = settings.provider ?? "";
+        const chatId = h("input", {
+            type: "text",
+            placeholder: "например 123456789",
+            value: settings.chat_id ?? "",
+            autocomplete: "off",
+        });
+        const hint = h("small", { class: "muted" });
+        const syncHint = () => {
+            if (provider.value === "max") {
+                hint.textContent = settings.max_available
+                    ? "ID пользователя MAX или chat:<id> для группы."
+                    : "MAX_BOT_TOKEN не задан на сервере.";
+            }
+            else if (provider.value === "telegram") {
+                hint.textContent = settings.telegram_available
+                    ? "Telegram chat_id, например из @userinfobot."
+                    : "TELEGRAM_BOT_TOKEN не задан на сервере.";
+            }
+            else {
+                hint.textContent = "Уведомления выключены.";
+            }
+        };
+        provider.addEventListener("change", syncHint);
+        syncHint();
+        const eventDefs = [
+            ["new_report", "Новый отчёт друга"],
+            ["inactivity", "Больше недели без отчётов"],
+            ["goals", "Напоминание о целях"],
+            ["training", "Тренировка по расписанию"],
+        ];
+        const eventInputs = eventDefs.map(([key, label]) => {
+            const input = h("input", { type: "checkbox", checked: settings[key] });
+            return { key, input, label };
+        });
+        const selectedDays = new Set(settings.training_days);
+        const dayButtons = WEEKDAYS.map((label, index) => {
+            const button = h("button", {
+                type: "button",
+                class: `chip${selectedDays.has(index) ? " active" : ""}`,
+                onclick: () => {
+                    if (selectedDays.has(index))
+                        selectedDays.delete(index);
+                    else
+                        selectedDays.add(index);
+                    button.classList.toggle("active", selectedDays.has(index));
+                },
+            }, label);
+            return button;
+        });
+        const timeInput = h("input", {
+            type: "time",
+            value: settings.training_time,
+        });
+        const status = h("p", { class: "notify-status", role: "status" });
+        const save = h("button", { class: "btn btn-primary", type: "submit" }, "Сохранить");
+        const test = h("button", { class: "btn", type: "button" }, "Тест");
+        test.addEventListener("click", async () => {
+            test.disabled = true;
+            status.textContent = "Отправляем…";
+            try {
+                const result = await api.profile.testNotification();
+                status.textContent = result.detail;
+            }
+            catch (testError) {
+                status.textContent =
+                    testError instanceof Error ? testError.message : "Не отправлено";
+            }
+            finally {
+                test.disabled = false;
+            }
+        });
+        const form = h("form", {
+            class: "notify-form",
+            onsubmit: async (event) => {
+                event.preventDefault();
+                status.textContent = "";
+                save.disabled = true;
+                try {
+                    const updated = await api.profile.updateNotifications({
+                        provider: (provider.value || null),
+                        chat_id: chatId.value.trim() || null,
+                        new_report: eventInputs.find((item) => item.key === "new_report")?.input
+                            .checked ?? true,
+                        inactivity: eventInputs.find((item) => item.key === "inactivity")?.input
+                            .checked ?? true,
+                        goals: eventInputs.find((item) => item.key === "goals")?.input
+                            .checked ?? true,
+                        training: eventInputs.find((item) => item.key === "training")?.input
+                            .checked ?? true,
+                        training_time: timeInput.value || "09:00",
+                        training_days: [...selectedDays].sort((left, right) => left - right),
+                    });
+                    renderNotifications(updated, "Сохранено");
+                }
+                catch (saveError) {
+                    status.textContent =
+                        saveError instanceof Error ? saveError.message : "Не сохранено";
+                    save.disabled = false;
+                }
+            },
+        }, h("div", { class: "notify-grid" }, h("label", { class: "field" }, h("span", null, "Куда"), provider, hint), h("label", { class: "field" }, h("span", null, "ID пользователя / чата"), chatId)), h("div", { class: "notify-events" }, ...eventInputs.map((item) => h("label", { class: "notify-check" }, item.input, h("span", null, item.label)))), h("div", { class: "profile-divider" }), h("div", { class: "notify-training" }, h("strong", null, "График тренировок"), h("p", { class: "muted" }, "Напоминание придёт в выбранные дни в указанное время."), h("div", { class: "chip-row training-days" }, ...dayButtons), h("label", { class: "field training-time" }, h("span", null, "Время"), timeInput)), status, h("div", { class: "notify-actions" }, save, test));
+        if (flash)
+            status.textContent = flash;
+        notifyBox.replaceChildren(form);
+    };
     const refresh = () => {
         avatarBox.replaceChildren(avatarEl(currentUser.avatar_url, currentUser.display_name, "xl"));
         identityName.textContent = currentUser.display_name;
@@ -194,6 +315,7 @@ export function renderProfile(ctx) {
             fontValue.textContent = `${Math.round(value * 100)}%`;
         },
     });
-    return h("section", { class: "view" }, viewHead("Аккаунт", "Профиль"), h("div", { class: "profile-layout" }, h("article", { class: "card profile-card" }, h("div", { class: "profile-identity" }, avatarBox, h("div", { class: "profile-identity-copy" }, identityName, identityEmail, sexBadge)), h("div", { class: "profile-avatar-actions" }, avatarButton, fileInput, h("p", { class: "hint muted" }, "JPG, PNG или WebP, до 15 МБ")), h("div", { class: "profile-divider" }), form), h("aside", { class: "settings-card card" }, h("h2", null, "Настройки"), h("div", { class: "settings-row" }, h("div", null, h("strong", null, "Размер шрифта"), h("p", { class: "muted" }, "Крупнее текст в приложении. Настройка сохраняется в браузере.")), h("div", { class: "font-scale" }, h("div", { class: "font-slider-head" }, h("span", { class: "muted" }, "Меньше"), fontValue, h("span", { class: "muted" }, "Больше")), fontSlider, h("p", { class: "font-preview" }, "Пример: «Сегодня · Проверка связи · 11:58»"))))));
+    void loadNotifications();
+    return h("section", { class: "view" }, viewHead("Аккаунт", "Профиль"), h("div", { class: "profile-layout" }, h("article", { class: "card profile-card" }, h("div", { class: "profile-identity" }, avatarBox, h("div", { class: "profile-identity-copy" }, identityName, identityEmail, sexBadge)), h("div", { class: "profile-avatar-actions" }, avatarButton, fileInput, h("p", { class: "hint muted" }, "JPG, PNG или WebP, до 15 МБ")), h("div", { class: "profile-divider" }), form), h("aside", { class: "profile-aside" }, h("section", { class: "settings-card card" }, h("h2", null, "Настройки"), h("div", { class: "settings-row" }, h("div", null, h("strong", null, "Размер шрифта"), h("p", { class: "muted" }, "Крупнее текст в приложении. Настройка сохраняется в браузере.")), h("div", { class: "font-scale" }, h("div", { class: "font-slider-head" }, h("span", { class: "muted" }, "Меньше"), fontValue, h("span", { class: "muted" }, "Больше")), fontSlider, h("p", { class: "font-preview" }, "Пример: «Сегодня · Проверка связи · 11:58»")))), notificationsCard)));
 }
 //# sourceMappingURL=profile.js.map

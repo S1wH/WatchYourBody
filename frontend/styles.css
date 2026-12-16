@@ -3843,6 +3843,87 @@ svg {
   font-size: 12.5px;
 }
 
+.notify-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.notify-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.notify-grid .field select {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.notify-events {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+}
+
+.notify-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.notify-check input {
+  accent-color: var(--accent);
+}
+
+.notify-training {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.notify-training strong {
+  font-size: 12.5px;
+}
+
+.notify-training p {
+  margin: 0;
+  font-size: 10.5px;
+}
+
+.training-days {
+  margin: 2px 0;
+}
+
+.training-time {
+  max-width: 130px;
+}
+
+.notify-status {
+  min-height: 16px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.notify-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.notify-actions .btn {
+  flex: 1;
+  justify-content: center;
+}
+
 .admin-layout {
   display: grid;
   grid-template-columns: 320px minmax(0, 1fr);
@@ -5444,6 +5525,11 @@ body.chat-page .chat-layout {
   }
 
   .goal-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .notify-grid,
+  .notify-events {
     grid-template-columns: 1fr;
   }
 

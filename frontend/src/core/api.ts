@@ -10,6 +10,7 @@ import type {
   FriendRequests,
   LoginEvent,
   Measurement,
+  NotificationSettings,
   PdfJob,
   ProfileUpdateResult,
   RegisterResult,
@@ -226,6 +227,24 @@ export const api = {
     }): Promise<User> {
       return request<User>("/api/profile/goals", {
         ...jsonInit(payload, "PUT"),
+      });
+    },
+    notifications(): Promise<NotificationSettings> {
+      return request<NotificationSettings>("/api/profile/notifications");
+    },
+    updateNotifications(
+      payload: Omit<
+        NotificationSettings,
+        "max_available" | "telegram_available"
+      >,
+    ): Promise<NotificationSettings> {
+      return request<NotificationSettings>("/api/profile/notifications", {
+        ...jsonInit(payload, "PUT"),
+      });
+    },
+    testNotification(): Promise<{ detail: string }> {
+      return request<{ detail: string }>("/api/profile/notifications/test", {
+        method: "POST",
       });
     },
   },

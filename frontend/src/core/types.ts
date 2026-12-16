@@ -161,6 +161,19 @@ export interface RegisterResult {
   auto_login?: boolean;
 }
 
+export interface NotificationSettings {
+  provider: "max" | "telegram" | null;
+  chat_id: string | null;
+  new_report: boolean;
+  inactivity: boolean;
+  goals: boolean;
+  training: boolean;
+  training_time: string;
+  training_days: number[];
+  max_available: boolean;
+  telegram_available: boolean;
+}
+
 export interface FriendMainMetrics {
   measured_at: string;
   weight_kg: number;

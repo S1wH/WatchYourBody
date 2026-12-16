@@ -175,6 +175,19 @@ export const api = {
                 ...jsonInit(payload, "PUT"),
             });
         },
+        notifications() {
+            return request("/api/profile/notifications");
+        },
+        updateNotifications(payload) {
+            return request("/api/profile/notifications", {
+                ...jsonInit(payload, "PUT"),
+            });
+        },
+        testNotification() {
+            return request("/api/profile/notifications/test", {
+                method: "POST",
+            });
+        },
     },
     admin: {
         users(query = "") {

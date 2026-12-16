@@ -35,6 +35,7 @@ from .core.middleware import (
 )
 from .db import get_user_by_email, init_db, set_admin
 from .services.chat_realtime import start_realtime, stop_realtime
+from .services.reminders import start_reminders, stop_reminders
 
 logging.getLogger("pdfminer").setLevel(logging.ERROR)
 logger = logging.getLogger(__name__)
@@ -87,7 +88,9 @@ async def lifespan(_: FastAPI):
             "WYB_INVITE_CODE is empty: anyone who can reach the site may register."
         )
     start_realtime()
+    start_reminders()
     yield
+    await stop_reminders()
     await stop_realtime()
 
 

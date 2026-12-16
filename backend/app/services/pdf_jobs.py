@@ -12,6 +12,7 @@ from pathlib import Path
 from .. import db
 from ..core.config import UPLOAD_DIR
 from .antivirus import AntivirusError, VirusFound, scan_bytes
+from .notifications import notify_new_report
 from .pdf_parser import InBodyParseError, parse_inbody_pdf
 
 logger = logging.getLogger(__name__)
@@ -147,6 +148,10 @@ def process_pdf_job(job_id: str) -> None:
             error_code=None,
             error_details=None,
         )
+        try:
+            notify_new_report(user["id"])
+        except Exception:  # noqa: BLE001 - notifications must not break the import
+            logger.exception("Could not notify friends about a new report")
     except VirusFound as exc:
         db.update_pdf_job(
             job_id,
