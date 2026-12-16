@@ -35,11 +35,12 @@ echo "==> Restarting services"
 systemctl restart watchyourbody.service watchyourbody-worker.service
 
 echo "==> Health check"
-for _ in $(seq 1 15); do
-  if curl -fsS "$HEALTH_URL" >/dev/null; then
+for attempt in $(seq 1 15); do
+  if curl -fsS "$HEALTH_URL" >/dev/null 2>&1; then
     echo "==> Deployment OK: $(git rev-parse --short HEAD)"
     exit 0
   fi
+  echo "==> Health check $attempt/15 failed; retrying in 2s..."
   sleep 2
 done
 
