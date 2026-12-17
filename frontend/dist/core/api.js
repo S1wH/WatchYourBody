@@ -192,6 +192,16 @@ export const api = {
             return request("/api/profile/notifications/subscribe", { ...jsonInit({ endpoint }, "DELETE") });
         },
     },
+    ai: {
+        progressInsight() {
+            return request("/api/ai/progress-insight");
+        },
+        refreshProgressInsight() {
+            return request("/api/ai/progress-insight/refresh", {
+                method: "POST",
+            });
+        },
+    },
     admin: {
         users(query = "") {
             return request(`/api/admin/users?query=${encodeURIComponent(query)}`);

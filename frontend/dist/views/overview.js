@@ -12,7 +12,57 @@ export function renderOverview(ctx) {
     if (!latest) {
         return h("section", { class: "view" }, head, emptyState(icons.body, "Начните вести дневник тела", "Загрузите PDF-отчёт InBody — приложение распознает состав тела и сегменты, а графики и карта тела обновятся автоматически.", h("a", { class: "btn btn-primary", href: "#/import" }, "Загрузить первый отчёт", h("span", { class: "btn-icon", html: icons.arrow }))));
     }
-    return h("section", { class: "view" }, head, h("div", { class: "overview-row" }, renderHero(latest, previous), renderStats(latest, previous), renderGoalsCard(ctx)));
+    return h("section", { class: "view" }, head, h("div", { class: "overview-row" }, renderHero(latest, previous), renderStats(latest, previous), renderGoalsCard(ctx)), renderAiInsight());
+}
+function renderAiInsight() {
+    const body = h("div", { class: "ai-body" }, h("p", { class: "muted" }, "Анализируем прогресс…"));
+    const refresh = h("button", {
+        class: "icon-btn",
+        type: "button",
+        "aria-label": "Обновить AI-разбор",
+        html: icons.spark,
+    });
+    const card = h("article", { class: "card ai-card" }, h("header", { class: "card-head" }, h("h2", null, "AI-разбор"), refresh), body);
+    const paint = (data) => {
+        if (!data.available && !data.summary) {
+            refresh.hidden = true;
+            body.replaceChildren(h("p", { class: "muted" }, "AI-разбор не настроен: добавьте DEEPSEEK_API_KEY на сервере."));
+            return;
+        }
+        refresh.hidden = false;
+        const nodes = [];
+        if (data.summary)
+            nodes.push(h("p", { class: "ai-summary" }, data.summary));
+        if (data.highlights.length > 0) {
+            nodes.push(h("ul", { class: "ai-list" }, ...data.highlights.map((item) => h("li", null, item))));
+        }
+        if (data.next_steps.length > 0) {
+            nodes.push(h("div", { class: "ai-next" }, h("strong", null, "Что можно сделать"), h("ul", { class: "ai-list" }, ...data.next_steps.map((item) => h("li", null, item)))));
+        }
+        if (data.error)
+            nodes.push(h("p", { class: "ai-note muted" }, data.error));
+        if (data.stale) {
+            nodes.push(h("p", { class: "ai-note muted" }, "Показан прошлый разбор."));
+        }
+        body.replaceChildren(...nodes);
+    };
+    const load = async (force = false) => {
+        refresh.disabled = true;
+        try {
+            paint(force
+                ? await api.ai.refreshProgressInsight()
+                : await api.ai.progressInsight());
+        }
+        catch (error) {
+            body.replaceChildren(h("p", { class: "profile-error" }, error instanceof Error ? error.message : "Не удалось получить AI-разбор"));
+        }
+        finally {
+            refresh.disabled = false;
+        }
+    };
+    refresh.addEventListener("click", () => void load(true));
+    void load();
+    return card;
 }
 function renderHero(latest, previous) {
     const goal = latest.ideal_weight_kg;

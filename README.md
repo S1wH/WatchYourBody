@@ -100,6 +100,10 @@ Copy-Item .env.example .env
 | `WYB_MAX_UPLOAD_MB` | `15` | Максимальный размер PDF |
 | `WYB_INVITE_CODE` | пусто | Если задан, регистрация требует этот код |
 | `WYB_FRONTEND_DIR` | `frontend` | Папка со статикой фронтенда |
+| `DEEPSEEK_API_KEY` | пусто | Ключ DeepSeek для AI-разбора прогресса |
+| `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | API DeepSeek |
+| `DEEPSEEK_MODEL` | `deepseek-chat` | Модель |
+| `DEEPSEEK_TIMEOUT` | `45` | Таймаут запроса, секунды |
 | `WYB_DEV_MODE` | `false` | Локальный режим: письма не отправляются, после регистрации сразу вход; ссылки сброса пароля возвращаются в API |
 | `SMTP_HOST` / `SMTP_PORT` | пусто / `587` | SMTP-сервер для писем |
 | `SMTP_USERNAME` / `SMTP_PASSWORD` | пусто | Логин и пароль приложения |

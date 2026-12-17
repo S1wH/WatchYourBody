@@ -167,6 +167,15 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user
     ON push_subscriptions (user_id);
 
+CREATE TABLE IF NOT EXISTS ai_insights (
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind         TEXT NOT NULL,
+    input_hash   TEXT NOT NULL,
+    content      TEXT NOT NULL,
+    generated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, kind)
+);
+
 CREATE TABLE IF NOT EXISTS friendships (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     requester_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -1535,3 +1544,41 @@ def claim_view_once(attachment_id: int, viewer_id: int) -> bool:
             (_now(), viewer_id, attachment_id),
         )
         return cursor.rowcount > 0
+
+
+# ---------------------------------------------------------------------------
+# AI insights
+# ---------------------------------------------------------------------------
+
+
+def get_ai_insight(user_id: int, kind: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM ai_insights WHERE user_id = ? AND kind = ?",
+            (user_id, kind),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def save_ai_insight(
+    user_id: int, kind: str, input_hash: str, content: str
+) -> dict[str, Any]:
+    now = _now()
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO ai_insights (user_id, kind, input_hash, content, generated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, kind) DO UPDATE SET
+                input_hash = excluded.input_hash,
+                content = excluded.content,
+                generated_at = excluded.generated_at
+            """,
+            (user_id, kind, input_hash, content, now),
+        )
+        row = conn.execute(
+            "SELECT * FROM ai_insights WHERE user_id = ? AND kind = ?",
+            (user_id, kind),
+        ).fetchone()
+    assert row is not None
+    return dict(row)

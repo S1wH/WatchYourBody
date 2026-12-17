@@ -107,6 +107,11 @@ VAPID_PRIVATE_KEY_PATH = _resolve_path(
 )
 VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "mailto:admin@example.com")
 
+DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")
+DEEPSEEK_BASE_URL = os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
+DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
+DEEPSEEK_TIMEOUT = int(os.getenv("DEEPSEEK_TIMEOUT", "45"))
+
 TIMEZONE = os.getenv("WYB_TIMEZONE", "Europe/Moscow")
 NOTIFICATIONS_ENABLED = _flag(os.getenv("WYB_NOTIFICATIONS_ENABLED"), True)
 TRAINING_REMINDER_MINUTES = int(os.getenv("WYB_TRAINING_REMINDER_MINUTES", "60"))

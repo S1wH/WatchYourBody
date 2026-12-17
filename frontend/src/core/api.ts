@@ -13,6 +13,7 @@ import type {
   NotificationSettings,
   PdfJob,
   ProfileUpdateResult,
+  ProgressInsight,
   RegisterResult,
   User,
 } from "./types.js";
@@ -258,6 +259,17 @@ export const api = {
         "/api/profile/notifications/subscribe",
         { ...jsonInit({ endpoint }, "DELETE") },
       );
+    },
+  },
+
+  ai: {
+    progressInsight(): Promise<ProgressInsight> {
+      return request<ProgressInsight>("/api/ai/progress-insight");
+    },
+    refreshProgressInsight(): Promise<ProgressInsight> {
+      return request<ProgressInsight>("/api/ai/progress-insight/refresh", {
+        method: "POST",
+      });
     },
   },
 

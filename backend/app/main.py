@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .api.admin import router as admin_router
+from .api.ai import router as ai_router
 from .api.auth import router as auth_router
 from .api.chat import router as chat_router
 from .api.friends import router as friends_router
@@ -116,6 +117,7 @@ app.include_router(friends_router, prefix="/api")
 app.include_router(profile_router, prefix="/api")
 app.include_router(admin_router, prefix="/api")
 app.include_router(chat_router, prefix="/api")
+app.include_router(ai_router, prefix="/api")
 
 # Alias for uptime monitors and load balancers that probe the conventional
 # root-level /health path. Same check as /api/health.

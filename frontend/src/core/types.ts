@@ -162,6 +162,17 @@ export interface RegisterResult {
   auto_login?: boolean;
 }
 
+export interface ProgressInsight {
+  available: boolean;
+  cached: boolean;
+  stale: boolean;
+  summary: string | null;
+  highlights: string[];
+  next_steps: string[];
+  generated_at: string | null;
+  error: string | null;
+}
+
 export interface NotificationSettings {
   new_report: boolean;
   inactivity: boolean;
