@@ -86,6 +86,7 @@ class NotificationSettingsIn(BaseModel):
     inactivity: bool = True
     goals: bool = True
     training: bool = True
+    messages: bool = True
     training_time: str = Field(default="09:00", max_length=5)
     training_days: list[int] = Field(default_factory=list, max_length=7)
     training_schedule: dict[int, str] | None = None

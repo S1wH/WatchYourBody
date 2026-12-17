@@ -14,6 +14,7 @@ EVENT_FLAGS = {
     "inactivity": "notify_inactivity",
     "goals": "notify_goals",
     "training": "notify_training",
+    "messages": "notify_messages",
 }
 
 

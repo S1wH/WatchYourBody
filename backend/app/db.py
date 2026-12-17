@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS users (
     notify_inactivity       INTEGER NOT NULL DEFAULT 1,
     notify_goals            INTEGER NOT NULL DEFAULT 1,
     notify_training         INTEGER NOT NULL DEFAULT 1,
+    notify_messages         INTEGER NOT NULL DEFAULT 1,
     training_time           TEXT NOT NULL DEFAULT '09:00',
     friend_code             TEXT NOT NULL UNIQUE,
     email_verified          INTEGER NOT NULL DEFAULT 0,
@@ -303,6 +304,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
         ("notify_inactivity", "INTEGER NOT NULL DEFAULT 1"),
         ("notify_goals", "INTEGER NOT NULL DEFAULT 1"),
         ("notify_training", "INTEGER NOT NULL DEFAULT 1"),
+        ("notify_messages", "INTEGER NOT NULL DEFAULT 1"),
         ("training_time", "TEXT NOT NULL DEFAULT '09:00'"),
     ):
         if column not in user_columns:
@@ -539,6 +541,7 @@ def set_notification_settings(
     goals: bool,
     training: bool,
     training_time: str,
+    messages: bool = True,
 ) -> dict[str, Any]:
     with connect() as conn:
         conn.execute(
@@ -548,6 +551,7 @@ def set_notification_settings(
                    notify_inactivity = ?,
                    notify_goals = ?,
                    notify_training = ?,
+                   notify_messages = ?,
                    training_time = ?
              WHERE id = ?
             """,
@@ -556,6 +560,7 @@ def set_notification_settings(
                 1 if inactivity else 0,
                 1 if goals else 0,
                 1 if training else 0,
+                1 if messages else 0,
                 training_time,
                 user_id,
             ),

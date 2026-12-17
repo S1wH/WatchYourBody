@@ -208,6 +208,7 @@ export function renderProfile(ctx: AppContext): HTMLElement {
       ["inactivity", "Больше недели без отчётов"],
       ["goals", "Напоминание о целях"],
       ["training", "Тренировка по расписанию"],
+      ["messages", "Новые сообщения в чате"],
     ] as const;
     const eventInputs = eventDefs.map(([key, label]) => {
       const input = h("input", { type: "checkbox", checked: settings[key] });
@@ -224,31 +225,54 @@ export function renderProfile(ctx: AppContext): HTMLElement {
     for (const day of selectedDays) {
       if (!trainingTimes.has(day)) trainingTimes.set(day, settings.training_time);
     }
-    const timesBox = h("div", { class: "training-times" });
-    const paintTimes = (): void => {
-      timesBox.replaceChildren(
-        ...[...selectedDays]
-          .sort((left, right) => left - right)
-          .map((day) =>
-            h(
-              "label",
-              { class: "training-time-row" },
-              h("span", null, WEEKDAYS[day]),
-              h("input", {
-                type: "time",
-                value: trainingTimes.get(day) ?? settings.training_time,
-                onchange: (event: Event) => {
-                  trainingTimes.set(
-                    day,
-                    (event.target as HTMLInputElement).value,
-                  );
-                },
-              }),
-            ),
-          ),
+    const timePopover = h("div", {
+      class: "training-time-popover",
+      hidden: true,
+    });
+    let pendingDay: number | null = null;
+    const dayButtons: HTMLButtonElement[] = [];
+
+    function openTimePopover(day: number): void {
+      pendingDay = day;
+      const input = h("input", {
+        type: "time",
+        value: trainingTimes.get(day) ?? settings.training_time,
+      });
+      const apply = (): void => {
+        if (pendingDay === null) return;
+        trainingTimes.set(pendingDay, input.value || "09:00");
+        selectedDays.add(pendingDay);
+        dayButtons[pendingDay]?.classList.add("active");
+        timePopover.hidden = true;
+        pendingDay = null;
+      };
+      input.addEventListener("change", apply);
+      timePopover.replaceChildren(
+        h("span", null, `Время для ${WEEKDAYS[day]}`),
+        input,
+        h(
+          "button",
+          { class: "text-button", type: "button", onclick: apply },
+          "ОК",
+        ),
+        h(
+          "button",
+          {
+            class: "text-button",
+            type: "button",
+            onclick: () => {
+              timePopover.hidden = true;
+              pendingDay = null;
+            },
+          },
+          "Отмена",
+        ),
       );
-    };
-    const dayButtons = WEEKDAYS.map((label, index) => {
+      timePopover.hidden = false;
+      input.focus();
+    }
+
+    WEEKDAYS.forEach((label, index) => {
       const button = h(
         "button",
         {
@@ -257,25 +281,19 @@ export function renderProfile(ctx: AppContext): HTMLElement {
           onclick: () => {
             if (selectedDays.has(index)) {
               selectedDays.delete(index);
+              trainingTimes.delete(index);
+              button.classList.remove("active");
+              timePopover.hidden = true;
+              pendingDay = null;
             } else {
-              selectedDays.add(index);
-              if (!trainingTimes.has(index)) {
-                trainingTimes.set(index, timeInput.value || "09:00");
-              }
+              openTimePopover(index);
             }
-            button.classList.toggle("active", selectedDays.has(index));
-            paintTimes();
           },
         },
         label,
       );
-      return button;
+      dayButtons.push(button);
     });
-    const timeInput = h("input", {
-      type: "time",
-      value: settings.training_time,
-    });
-    paintTimes();
     const status = h("p", { class: "notify-status", role: "status" });
     const save = h(
       "button",
@@ -323,12 +341,16 @@ export function renderProfile(ctx: AppContext): HTMLElement {
               training:
                 eventInputs.find((item) => item.key === "training")?.input
                   .checked ?? true,
-              training_time: timeInput.value || "09:00",
+              messages:
+                eventInputs.find((item) => item.key === "messages")?.input
+                  .checked ?? true,
+              training_time:
+                [...trainingTimes.values()][0] || settings.training_time,
               training_days: [...selectedDays].sort((left, right) => left - right),
               training_schedule: Object.fromEntries(
                 [...selectedDays].map((day) => [
                   day,
-                  (trainingTimes.get(day) ?? timeInput.value) || "09:00",
+                  (trainingTimes.get(day) ?? settings.training_time) || "09:00",
                 ]),
               ),
             });
@@ -364,13 +386,7 @@ export function renderProfile(ctx: AppContext): HTMLElement {
           "Напоминание придёт в выбранные дни в указанное время.",
         ),
         h("div", { class: "chip-row training-days" }, ...dayButtons),
-        timesBox,
-        h(
-          "label",
-          { class: "field training-time" },
-          h("span", null, "Время по умолчанию"),
-          timeInput,
-        ),
+        timePopover,
       ),
       status,
       h("div", { class: "notify-actions" }, save, test),

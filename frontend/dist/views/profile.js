@@ -133,6 +133,7 @@ export function renderProfile(ctx) {
             ["inactivity", "Больше недели без отчётов"],
             ["goals", "Напоминание о целях"],
             ["training", "Тренировка по расписанию"],
+            ["messages", "Новые сообщения в чате"],
         ];
         const eventInputs = eventDefs.map(([key, label]) => {
             const input = h("input", { type: "checkbox", checked: settings[key] });
@@ -147,43 +148,58 @@ export function renderProfile(ctx) {
             if (!trainingTimes.has(day))
                 trainingTimes.set(day, settings.training_time);
         }
-        const timesBox = h("div", { class: "training-times" });
-        const paintTimes = () => {
-            timesBox.replaceChildren(...[...selectedDays]
-                .sort((left, right) => left - right)
-                .map((day) => h("label", { class: "training-time-row" }, h("span", null, WEEKDAYS[day]), h("input", {
+        const timePopover = h("div", {
+            class: "training-time-popover",
+            hidden: true,
+        });
+        let pendingDay = null;
+        const dayButtons = [];
+        function openTimePopover(day) {
+            pendingDay = day;
+            const input = h("input", {
                 type: "time",
                 value: trainingTimes.get(day) ?? settings.training_time,
-                onchange: (event) => {
-                    trainingTimes.set(day, event.target.value);
+            });
+            const apply = () => {
+                if (pendingDay === null)
+                    return;
+                trainingTimes.set(pendingDay, input.value || "09:00");
+                selectedDays.add(pendingDay);
+                dayButtons[pendingDay]?.classList.add("active");
+                timePopover.hidden = true;
+                pendingDay = null;
+            };
+            input.addEventListener("change", apply);
+            timePopover.replaceChildren(h("span", null, `Время для ${WEEKDAYS[day]}`), input, h("button", { class: "text-button", type: "button", onclick: apply }, "ОК"), h("button", {
+                class: "text-button",
+                type: "button",
+                onclick: () => {
+                    timePopover.hidden = true;
+                    pendingDay = null;
                 },
-            }))));
-        };
-        const dayButtons = WEEKDAYS.map((label, index) => {
+            }, "Отмена"));
+            timePopover.hidden = false;
+            input.focus();
+        }
+        WEEKDAYS.forEach((label, index) => {
             const button = h("button", {
                 type: "button",
                 class: `chip${selectedDays.has(index) ? " active" : ""}`,
                 onclick: () => {
                     if (selectedDays.has(index)) {
                         selectedDays.delete(index);
+                        trainingTimes.delete(index);
+                        button.classList.remove("active");
+                        timePopover.hidden = true;
+                        pendingDay = null;
                     }
                     else {
-                        selectedDays.add(index);
-                        if (!trainingTimes.has(index)) {
-                            trainingTimes.set(index, timeInput.value || "09:00");
-                        }
+                        openTimePopover(index);
                     }
-                    button.classList.toggle("active", selectedDays.has(index));
-                    paintTimes();
                 },
             }, label);
-            return button;
+            dayButtons.push(button);
         });
-        const timeInput = h("input", {
-            type: "time",
-            value: settings.training_time,
-        });
-        paintTimes();
         const status = h("p", { class: "notify-status", role: "status" });
         const save = h("button", { class: "btn btn-primary", type: "submit" }, "Сохранить");
         const test = h("button", { class: "btn", type: "button" }, "Тест");
@@ -218,11 +234,13 @@ export function renderProfile(ctx) {
                             .checked ?? true,
                         training: eventInputs.find((item) => item.key === "training")?.input
                             .checked ?? true,
-                        training_time: timeInput.value || "09:00",
+                        messages: eventInputs.find((item) => item.key === "messages")?.input
+                            .checked ?? true,
+                        training_time: [...trainingTimes.values()][0] || settings.training_time,
                         training_days: [...selectedDays].sort((left, right) => left - right),
                         training_schedule: Object.fromEntries([...selectedDays].map((day) => [
                             day,
-                            (trainingTimes.get(day) ?? timeInput.value) || "09:00",
+                            (trainingTimes.get(day) ?? settings.training_time) || "09:00",
                         ])),
                     });
                     renderNotifications(updated, "Сохранено");
@@ -233,7 +251,7 @@ export function renderProfile(ctx) {
                     save.disabled = false;
                 }
             },
-        }, pushBox, h("div", { class: "notify-events" }, ...eventInputs.map((item) => h("label", { class: "notify-check" }, item.input, h("span", null, item.label)))), h("div", { class: "profile-divider" }), h("div", { class: "notify-training" }, h("strong", null, "График тренировок"), h("p", { class: "muted" }, "Напоминание придёт в выбранные дни в указанное время."), h("div", { class: "chip-row training-days" }, ...dayButtons), timesBox, h("label", { class: "field training-time" }, h("span", null, "Время по умолчанию"), timeInput)), status, h("div", { class: "notify-actions" }, save, test));
+        }, pushBox, h("div", { class: "notify-events" }, ...eventInputs.map((item) => h("label", { class: "notify-check" }, item.input, h("span", null, item.label)))), h("div", { class: "profile-divider" }), h("div", { class: "notify-training" }, h("strong", null, "График тренировок"), h("p", { class: "muted" }, "Напоминание придёт в выбранные дни в указанное время."), h("div", { class: "chip-row training-days" }, ...dayButtons), timePopover), status, h("div", { class: "notify-actions" }, save, test));
         if (flash)
             status.textContent = flash;
         notifyBox.replaceChildren(form);

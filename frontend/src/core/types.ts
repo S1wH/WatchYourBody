@@ -167,6 +167,7 @@ export interface NotificationSettings {
   inactivity: boolean;
   goals: boolean;
   training: boolean;
+  messages: boolean;
   training_time: string;
   training_days: number[];
   training_schedule?: Record<number, string> | null;

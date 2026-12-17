@@ -142,6 +142,7 @@ def _notification_settings(user: dict) -> dict:
         "inactivity": bool(user.get("notify_inactivity", 1)),
         "goals": bool(user.get("notify_goals", 1)),
         "training": bool(user.get("notify_training", 1)),
+        "messages": bool(user.get("notify_messages", 1)),
         "training_time": user.get("training_time") or "09:00",
         "training_days": weekdays,
         "training_times": times,
@@ -189,6 +190,7 @@ def update_notifications(
         inactivity=payload.inactivity,
         goals=payload.goals,
         training=payload.training,
+        messages=payload.messages,
         training_time=f"{hours:02d}:{minutes:02d}",
     )
     if payload.training_schedule is not None:

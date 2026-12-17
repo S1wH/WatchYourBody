@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import (
     APIRouter,
     Depends,
@@ -21,6 +23,7 @@ from ..core.config import CHAT_MEDIA_MAX_BYTES, PUBLIC_URL
 from ..core.rate_limit import check as check_rate_limit
 from ..services import chat_media
 from ..services.chat_realtime import manager, publish_chat_event
+from ..services.notifications import notify_user
 from .schemas import (
     ChatAttachmentOut,
     ChatConversationOut,
@@ -31,6 +34,7 @@ from .schemas import (
 )
 
 router = APIRouter(prefix="/chats", tags=["chats"])
+logger = logging.getLogger(__name__)
 
 
 def _conversation_or_404(conversation_id: int, user_id: int) -> dict:
@@ -89,6 +93,27 @@ async def _publish_message(
             "message": payload,
         },
     )
+
+
+def _notify_peer(
+    conversation: dict,
+    sender: dict,
+    text: str | None,
+    kind: str | None = None,
+) -> None:
+    peer_id = _peer_id(conversation, sender["id"])
+    preview = (text or "").strip()[:120]
+    if not preview:
+        preview = {
+            "image": "Фото",
+            "video": "Видео",
+            "audio": "Голосовое",
+            "video_note": "Кружок",
+        }.get(kind or "", "Новое сообщение")
+    try:
+        notify_user(peer_id, "messages", f"{sender['display_name']}: {preview}")
+    except Exception:  # noqa: BLE001 - notifications must not break sending
+        logger.exception("Chat notification failed")
 
 
 def _preview(row: dict | None) -> str | None:
@@ -230,6 +255,7 @@ async def send_message(
     row = db.create_chat_message(conversation_id, user["id"], text)
     message = _message(row, user["id"])
     await _publish_message(message, conversation, user["id"])
+    _notify_peer(conversation, user, text)
     return message
 
 
@@ -311,6 +337,12 @@ async def send_media(
     assert full is not None
     output = _message(full, user["id"])
     await _publish_message(output, conversation, user["id"])
+    _notify_peer(
+        conversation,
+        user,
+        output.text,
+        output.attachment.kind if output.attachment else None,
+    )
     return output
 
 
