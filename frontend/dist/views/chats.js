@@ -102,33 +102,42 @@ export function renderChats(ctx) {
         accept: "image/*,video/*",
         class: "sr-only",
     });
-    const attachButton = h("button", {
-        class: "icon-btn",
-        type: "button",
-        "aria-label": "Прикрепить фото или видео",
-        html: icons.attach,
-        onclick: () => attachInput.click(),
-    });
     const viewOnceInput = h("input", {
         type: "file",
         accept: "image/*",
         class: "sr-only",
     });
-    const viewOnceButton = h("button", {
+    const attachMenu = h("div", { class: "attach-menu", hidden: true }, h("button", {
+        type: "button",
+        onclick: () => {
+            attachMenu.hidden = true;
+            attachInput.click();
+        },
+    }, h("span", { class: "btn-icon", html: icons.image }), "Фото или видео"), h("button", {
+        type: "button",
+        onclick: () => {
+            attachMenu.hidden = true;
+            viewOnceInput.click();
+        },
+    }, h("span", { class: "btn-icon", html: icons.viewOnce }), "Одноразовое фото"));
+    const attachButton = h("button", {
         class: "icon-btn",
         type: "button",
-        "aria-label": "Отправить одноразовое фото",
-        title: "Одноразовое фото",
-        html: icons.viewOnce,
-        onclick: () => viewOnceInput.click(),
+        "aria-label": "Прикрепить фото или видео",
+        html: icons.attach,
+        onclick: () => {
+            attachMenu.hidden = !attachMenu.hidden;
+            picker.hidden = true;
+        },
     });
     const emojiButton = h("button", {
-        class: "icon-btn",
+        class: "icon-btn chat-emoji",
         type: "button",
         "aria-label": "Эмодзи",
         html: icons.emoji,
         onclick: () => {
             picker.hidden = !picker.hidden;
+            attachMenu.hidden = true;
         },
     });
     const picker = h("div", { class: "emoji-picker", hidden: true });
@@ -181,10 +190,11 @@ export function renderChats(ctx) {
         type: "button",
         onclick: () => cancelRecording(),
     }, "Отмена")));
-    const composerRow = h("div", { class: "chat-composer-row" }, emojiButton, attachButton, viewOnceButton, recordButton, attachInput, viewOnceInput, textarea, sendButton);
+    const inputWrap = h("div", { class: "chat-input-wrap" }, textarea, emojiButton);
+    const composerRow = h("div", { class: "chat-composer-row" }, attachButton, attachInput, viewOnceInput, inputWrap, recordButton, sendButton);
     let editingMessage = null;
     const editBar = h("div", { class: "chat-edit-bar", hidden: true }, h("span", null, "Редактирование сообщения"), h("button", { class: "text-button", type: "button", onclick: () => cancelEdit() }, "Отмена"));
-    composer.append(picker, recordPanel, editBar, composerRow);
+    composer.append(picker, attachMenu, recordPanel, editBar, composerRow);
     function insertEmoji(emoji) {
         const start = textarea.selectionStart ?? textarea.value.length;
         const end = textarea.selectionEnd ?? start;
@@ -201,6 +211,11 @@ export function renderChats(ctx) {
         const next = Math.min(textarea.scrollHeight, max);
         textarea.style.height = `${next}px`;
         textarea.style.overflowY = textarea.scrollHeight > max ? "auto" : "hidden";
+    }
+    function updateComposerAction() {
+        const hasText = textarea.value.trim().length > 0;
+        sendButton.hidden = !hasText;
+        recordButton.hidden = hasText;
     }
     let recorder = null;
     let recordingStream = null;
@@ -457,7 +472,11 @@ export function renderChats(ctx) {
         const file = new File([blob], `${kind === "audio" ? "voice" : "video-note"}.${extension}`, { type: mime });
         await sendMedia(file, kind === "video_note" ? "video_note" : "", false, durationMs);
     }
-    textarea.addEventListener("input", autoGrow);
+    textarea.addEventListener("input", () => {
+        autoGrow();
+        updateComposerAction();
+    });
+    updateComposerAction();
     textarea.addEventListener("keydown", (event) => {
         if (event.key === "Enter" && !event.shiftKey) {
             event.preventDefault();
@@ -485,6 +504,11 @@ export function renderChats(ctx) {
             !picker.contains(event.target) &&
             !emojiButton.contains(event.target)) {
             picker.hidden = true;
+        }
+        if (!attachMenu.hidden &&
+            !attachMenu.contains(event.target) &&
+            !attachButton.contains(event.target)) {
+            attachMenu.hidden = true;
         }
     };
     document.addEventListener("click", closePicker);
@@ -1034,6 +1058,7 @@ export function renderChats(ctx) {
         textarea.value = message.text ?? "";
         editBar.hidden = false;
         autoGrow();
+        updateComposerAction();
         textarea.focus();
     }
     function cancelEdit() {
@@ -1041,6 +1066,7 @@ export function renderChats(ctx) {
         editBar.hidden = true;
         textarea.value = "";
         autoGrow();
+        updateComposerAction();
     }
     async function sendText() {
         const text = textarea.value.trim();
@@ -1061,6 +1087,7 @@ export function renderChats(ctx) {
             const message = await api.chats.send(selectedChatId, text);
             textarea.value = "";
             autoGrow();
+            updateComposerAction();
             appendMessages([message], true);
             touchConversation(message);
             await refreshConversations(true);
@@ -1086,6 +1113,7 @@ export function renderChats(ctx) {
             const message = await api.chats.sendMedia(selectedChatId, file, caption, kind, viewOnce, durationMs);
             textarea.value = "";
             autoGrow();
+            updateComposerAction();
             placeholder.remove();
             appendMessages([message], true);
             touchConversation(message);

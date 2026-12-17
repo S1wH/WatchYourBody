@@ -155,33 +155,57 @@ export function renderChats(ctx: AppContext): HTMLElement {
     accept: "image/*,video/*",
     class: "sr-only",
   });
-  const attachButton = h("button", {
-    class: "icon-btn",
-    type: "button",
-    "aria-label": "Прикрепить фото или видео",
-    html: icons.attach,
-    onclick: () => attachInput.click(),
-  });
   const viewOnceInput = h("input", {
     type: "file",
     accept: "image/*",
     class: "sr-only",
   });
-  const viewOnceButton = h("button", {
+  const attachMenu = h(
+    "div",
+    { class: "attach-menu", hidden: true },
+    h(
+      "button",
+      {
+        type: "button",
+        onclick: () => {
+          attachMenu.hidden = true;
+          attachInput.click();
+        },
+      },
+      h("span", { class: "btn-icon", html: icons.image }),
+      "Фото или видео",
+    ),
+    h(
+      "button",
+      {
+        type: "button",
+        onclick: () => {
+          attachMenu.hidden = true;
+          viewOnceInput.click();
+        },
+      },
+      h("span", { class: "btn-icon", html: icons.viewOnce }),
+      "Одноразовое фото",
+    ),
+  );
+  const attachButton = h("button", {
     class: "icon-btn",
     type: "button",
-    "aria-label": "Отправить одноразовое фото",
-    title: "Одноразовое фото",
-    html: icons.viewOnce,
-    onclick: () => viewOnceInput.click(),
+    "aria-label": "Прикрепить фото или видео",
+    html: icons.attach,
+    onclick: () => {
+      attachMenu.hidden = !attachMenu.hidden;
+      picker.hidden = true;
+    },
   });
   const emojiButton = h("button", {
-    class: "icon-btn",
+    class: "icon-btn chat-emoji",
     type: "button",
     "aria-label": "Эмодзи",
     html: icons.emoji,
     onclick: () => {
       picker.hidden = !picker.hidden;
+      attachMenu.hidden = true;
     },
   });
   const picker = h("div", { class: "emoji-picker", hidden: true });
@@ -282,16 +306,20 @@ export function renderChats(ctx: AppContext): HTMLElement {
       ),
     ),
   );
+  const inputWrap = h(
+    "div",
+    { class: "chat-input-wrap" },
+    textarea,
+    emojiButton,
+  );
   const composerRow = h(
     "div",
     { class: "chat-composer-row" },
-    emojiButton,
     attachButton,
-    viewOnceButton,
-    recordButton,
     attachInput,
     viewOnceInput,
-    textarea,
+    inputWrap,
+    recordButton,
     sendButton,
   );
 
@@ -307,7 +335,7 @@ export function renderChats(ctx: AppContext): HTMLElement {
     ),
   );
 
-  composer.append(picker, recordPanel, editBar, composerRow);
+  composer.append(picker, attachMenu, recordPanel, editBar, composerRow);
 
   function insertEmoji(emoji: string): void {
     const start = textarea.selectionStart ?? textarea.value.length;
@@ -326,6 +354,12 @@ export function renderChats(ctx: AppContext): HTMLElement {
     const next = Math.min(textarea.scrollHeight, max);
     textarea.style.height = `${next}px`;
     textarea.style.overflowY = textarea.scrollHeight > max ? "auto" : "hidden";
+  }
+
+  function updateComposerAction(): void {
+    const hasText = textarea.value.trim().length > 0;
+    sendButton.hidden = !hasText;
+    recordButton.hidden = hasText;
   }
 
   let recorder: MediaRecorder | null = null;
@@ -607,7 +641,11 @@ export function renderChats(ctx: AppContext): HTMLElement {
     );
   }
 
-  textarea.addEventListener("input", autoGrow);
+  textarea.addEventListener("input", () => {
+    autoGrow();
+    updateComposerAction();
+  });
+  updateComposerAction();
   textarea.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
@@ -638,6 +676,13 @@ export function renderChats(ctx: AppContext): HTMLElement {
       !emojiButton.contains(event.target as Node)
     ) {
       picker.hidden = true;
+    }
+    if (
+      !attachMenu.hidden &&
+      !attachMenu.contains(event.target as Node) &&
+      !attachButton.contains(event.target as Node)
+    ) {
+      attachMenu.hidden = true;
     }
   };
   document.addEventListener("click", closePicker);
@@ -1412,6 +1457,7 @@ export function renderChats(ctx: AppContext): HTMLElement {
     textarea.value = message.text ?? "";
     editBar.hidden = false;
     autoGrow();
+    updateComposerAction();
     textarea.focus();
   }
 
@@ -1420,6 +1466,7 @@ export function renderChats(ctx: AppContext): HTMLElement {
     editBar.hidden = true;
     textarea.value = "";
     autoGrow();
+    updateComposerAction();
   }
 
   async function sendText(): Promise<void> {
@@ -1439,6 +1486,7 @@ export function renderChats(ctx: AppContext): HTMLElement {
       const message = await api.chats.send(selectedChatId, text);
       textarea.value = "";
       autoGrow();
+      updateComposerAction();
       appendMessages([message], true);
       touchConversation(message);
       await refreshConversations(true);
@@ -1479,6 +1527,7 @@ export function renderChats(ctx: AppContext): HTMLElement {
       );
       textarea.value = "";
       autoGrow();
+      updateComposerAction();
       placeholder.remove();
       appendMessages([message], true);
       touchConversation(message);
