@@ -70,6 +70,7 @@ def _message(row: dict, user_id: int) -> ChatMessageOut:
         sender_name=row["sender_name"],
         text=row["text"],
         attachment=_attachment(row),
+        edited_at=row.get("edited_at"),
         created_at=row["created_at"],
         mine=row["sender_id"] == user_id,
     )
@@ -172,6 +173,33 @@ def messages(
         "messages": [_message(row, user["id"]) for row in rows],
         "has_more": has_more,
     }
+
+
+@router.patch("/messages/{message_id}", response_model=ChatMessageOut)
+async def edit_message(
+    message_id: int,
+    payload: ChatMessageIn,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    check_rate_limit(f"chat-edit:{user['id']}", 30, 60)
+    text = payload.text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Сообщение пустое")
+    row = db.edit_chat_message(message_id, user["id"], text)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Сообщение не найдено")
+    message = _message(row, user["id"])
+    conversation = db.get_conversation(row["conversation_id"])
+    if conversation is not None:
+        await publish_chat_event(
+            [user["id"], _peer_id(conversation, user["id"])],
+            {
+                "type": "message_edited",
+                "conversation_id": conversation["id"],
+                "message_id": message_id,
+            },
+        )
+    return message
 
 
 @router.post("/conversations/{conversation_id}/read", status_code=204)

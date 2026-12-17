@@ -236,6 +236,11 @@ export const api = {
         send(conversationId, text) {
             return request(`/api/chats/conversations/${conversationId}/messages`, jsonInit({ text }));
         },
+        edit(messageId, text) {
+            return request(`/api/chats/messages/${messageId}`, {
+                ...jsonInit({ text }, "PATCH"),
+            });
+        },
         markRead(conversationId) {
             return request(`/api/chats/conversations/${conversationId}/read`, { method: "POST" });
         },

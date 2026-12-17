@@ -13,7 +13,16 @@ export interface ChatMessageDeletedEvent {
   scope: "me" | "all";
 }
 
-export type ChatEvent = ChatMessageEvent | ChatMessageDeletedEvent;
+export interface ChatMessageEditedEvent {
+  type: "message_edited";
+  conversation_id: number;
+  message_id: number;
+}
+
+export type ChatEvent =
+  | ChatMessageEvent
+  | ChatMessageDeletedEvent
+  | ChatMessageEditedEvent;
 
 type Handler = (event: ChatEvent) => void;
 

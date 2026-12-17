@@ -295,7 +295,19 @@ export function renderChats(ctx: AppContext): HTMLElement {
     sendButton,
   );
 
-  composer.append(picker, recordPanel, composerRow);
+  let editingMessage: ChatMessage | null = null;
+  const editBar = h(
+    "div",
+    { class: "chat-edit-bar", hidden: true },
+    h("span", null, "Редактирование сообщения"),
+    h(
+      "button",
+      { class: "text-button", type: "button", onclick: () => cancelEdit() },
+      "Отмена",
+    ),
+  );
+
+  composer.append(picker, recordPanel, editBar, composerRow);
 
   function insertEmoji(emoji: string): void {
     const start = textarea.selectionStart ?? textarea.value.length;
@@ -654,6 +666,9 @@ export function renderChats(ctx: AppContext): HTMLElement {
       h(
         "span",
         { class: "chat-meta" },
+        message.edited_at
+          ? h("span", { class: "chat-edited" }, "изменено")
+          : null,
         h("span", { class: "chat-time" }, formatTime(message.created_at)),
         h("button", {
           class: "chat-message-menu",
@@ -967,6 +982,20 @@ export function renderChats(ctx: AppContext): HTMLElement {
             onclick: close,
           }),
         ),
+        message.mine
+          ? h(
+              "button",
+              {
+                class: "btn",
+                type: "button",
+                onclick: () => {
+                  close();
+                  beginEdit(message);
+                },
+              },
+              "Редактировать",
+            )
+          : null,
         action("Удалить у себя", "me"),
         message.mine ? action("Удалить у всех", "all", true) : null,
         h(
@@ -1304,9 +1333,24 @@ export function renderChats(ctx: AppContext): HTMLElement {
     if (selectedChatId === null) return;
     try {
       const page = await api.chats.messages(selectedChatId);
-      const added = appendMessages(page.messages);
-      if (added > 0) {
-        window.dispatchEvent(new Event("wyb:chats-updated"));
+      const changed = page.messages.some((incoming) => {
+        const existing = messages.find((item) => item.id === incoming.id);
+        return (
+          existing !== undefined &&
+          (existing.text !== incoming.text ||
+            existing.edited_at !== incoming.edited_at)
+        );
+      });
+      if (changed) {
+        const byId = new Map(messages.map((item) => [item.id, item]));
+        for (const incoming of page.messages) byId.set(incoming.id, incoming);
+        messages = [...byId.values()].sort((left, right) => left.id - right.id);
+        renderAllMessages();
+      } else {
+        const added = appendMessages(page.messages);
+        if (added > 0) {
+          window.dispatchEvent(new Event("wyb:chats-updated"));
+        }
       }
     } catch {
       // Silent: the next poll or an explicit action will surface errors.
@@ -1362,12 +1406,36 @@ export function renderChats(ctx: AppContext): HTMLElement {
     syncActiveConversation();
   }
 
+  function beginEdit(message: ChatMessage): void {
+    if (!message.mine) return;
+    editingMessage = message;
+    textarea.value = message.text ?? "";
+    editBar.hidden = false;
+    autoGrow();
+    textarea.focus();
+  }
+
+  function cancelEdit(): void {
+    editingMessage = null;
+    editBar.hidden = true;
+    textarea.value = "";
+    autoGrow();
+  }
+
   async function sendText(): Promise<void> {
     const text = textarea.value.trim();
     if (!text || selectedChatId === null || sending) return;
     sending = true;
     sendButton.disabled = true;
     try {
+      if (editingMessage) {
+        const updated = await api.chats.edit(editingMessage.id, text);
+        const index = messages.findIndex((item) => item.id === updated.id);
+        if (index >= 0) messages[index] = updated;
+        cancelEdit();
+        renderAllMessages(false, true);
+        return;
+      }
       const message = await api.chats.send(selectedChatId, text);
       textarea.value = "";
       autoGrow();
@@ -1529,6 +1597,10 @@ export function renderChats(ctx: AppContext): HTMLElement {
         renderAllMessages(false, true);
       }
       void refreshConversations(true);
+      return;
+    }
+    if (event.type === "message_edited") {
+      if (event.conversation_id === selectedChatId) void pollMessages();
       return;
     }
     const message: ChatMessage = {

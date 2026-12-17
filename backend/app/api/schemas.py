@@ -227,6 +227,7 @@ class ChatMessageOut(BaseModel):
     sender_name: str
     text: str | None = None
     attachment: ChatAttachmentOut | None = None
+    edited_at: str | None = None
     created_at: str
     mine: bool
 

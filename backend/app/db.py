@@ -105,6 +105,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     sender_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     text            TEXT,
+    edited_at       TEXT,
     created_at      TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_chat_messages_conversation
@@ -352,6 +353,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE chat_attachments ADD COLUMN viewed_by INTEGER")
     if "duration_ms" not in attachment_columns:
         conn.execute("ALTER TABLE chat_attachments ADD COLUMN duration_ms INTEGER")
+    message_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(chat_messages)")
+    }
+    if "edited_at" not in message_columns:
+        conn.execute("ALTER TABLE chat_messages ADD COLUMN edited_at TEXT")
 
 
 def init_db() -> None:
@@ -1225,7 +1231,7 @@ def get_pdf_job(job_id: str) -> dict[str, Any] | None:
 # ---------------------------------------------------------------------------
 
 _MESSAGE_SELECT = """
-SELECT m.id, m.conversation_id, m.sender_id, m.text, m.created_at,
+SELECT m.id, m.conversation_id, m.sender_id, m.text, m.edited_at, m.created_at,
        u.display_name AS sender_name,
        a.id AS attachment_id, a.kind AS attachment_kind, a.mime AS attachment_mime,
        a.width AS attachment_width, a.height AS attachment_height,
@@ -1463,6 +1469,26 @@ def get_chat_attachment(attachment_id: int) -> dict[str, Any] | None:
              WHERE a.id = ?
             """,
             (attachment_id,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def edit_chat_message(
+    message_id: int, sender_id: int, text: str
+) -> dict[str, Any] | None:
+    with connect() as conn:
+        cursor = conn.execute(
+            """
+            UPDATE chat_messages
+               SET text = ?, edited_at = ?
+             WHERE id = ? AND sender_id = ?
+            """,
+            (text, _now(), message_id, sender_id),
+        )
+        if cursor.rowcount == 0:
+            return None
+        row = conn.execute(
+            _MESSAGE_SELECT + " WHERE m.id = ?", (message_id,)
         ).fetchone()
     return dict(row) if row else None
 

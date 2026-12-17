@@ -322,6 +322,11 @@ export const api = {
         jsonInit({ text }),
       );
     },
+    edit(messageId: number, text: string): Promise<ChatMessage> {
+      return request<ChatMessage>(`/api/chats/messages/${messageId}`, {
+        ...jsonInit({ text }, "PATCH"),
+      });
+    },
     markRead(conversationId: number): Promise<void> {
       return request<void>(
         `/api/chats/conversations/${conversationId}/read`,

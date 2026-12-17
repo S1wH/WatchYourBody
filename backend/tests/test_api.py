@@ -389,6 +389,21 @@ def test_chat_flow(client: TestClient) -> None:
     assert page["messages"][0]["mine"] is False
     assert bob_client.get("/api/chats/conversations").json()[0]["unread"] == 0
 
+    edited = client.patch(
+        f"/api/chats/messages/{sent.json()['id']}",
+        json={"text": "Привет, изменено"},
+    )
+    assert edited.status_code == 200
+    assert edited.json()["text"] == "Привет, изменено"
+    assert edited.json()["edited_at"]
+    assert (
+        bob_client.patch(
+            f"/api/chats/messages/{sent.json()['id']}",
+            json={"text": "чужая правка"},
+        ).status_code
+        == 404
+    )
+
     reply = bob_client.post(
         f"/api/chats/conversations/{conversation['id']}/messages",
         json={"text": "Привет!"},

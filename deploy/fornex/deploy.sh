@@ -32,11 +32,14 @@ npm run build
 cd "$APP_DIR"
 
 echo "==> Restarting services"
+systemctl daemon-reload
 systemctl restart watchyourbody.service watchyourbody-worker.service
 
 echo "==> Health check"
 for attempt in $(seq 1 15); do
-  if curl -fsS "$HEALTH_URL" >/dev/null 2>&1; then
+  if systemctl is-active --quiet watchyourbody.service \
+    && systemctl is-active --quiet watchyourbody-worker.service \
+    && curl -fsS "$HEALTH_URL" >/dev/null 2>&1; then
     echo "==> Deployment OK: $(git rev-parse --short HEAD)"
     exit 0
   fi

@@ -119,6 +119,7 @@ export interface ChatMessage {
   sender_name: string;
   text: string | null;
   attachment: ChatAttachment | null;
+  edited_at?: string | null;
   created_at: string;
   mine: boolean;
 }
