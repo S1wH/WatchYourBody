@@ -71,25 +71,21 @@ export function renderProfile(ctx) {
     const renderNotifications = (settings, flash = "") => {
         const pushStatus = h("p", { class: "notify-status" }, "Проверяем…");
         const pushToggle = h("button", { class: "btn", type: "button" }, "Включить push");
-        const pushTest = h("button", { class: "btn", type: "button", hidden: true }, "Тест");
-        const pushBox = h("div", { class: "notify-push" }, h("strong", null, "Web Push"), pushStatus, h("div", { class: "notify-actions" }, pushToggle, pushTest));
+        const pushBox = h("div", { class: "notify-push" }, h("strong", null, "Web Push"), pushStatus, h("div", { class: "notify-actions" }, pushToggle));
         const refreshPush = async () => {
             const status = await getPushStatus(settings);
             if (!status.available) {
                 pushStatus.textContent = "Push не настроен на сервере (VAPID-ключи).";
                 pushToggle.hidden = true;
-                pushTest.hidden = true;
                 return;
             }
             if (!status.supported) {
                 pushStatus.textContent = status.reason ?? "Не поддерживается браузером.";
                 pushToggle.hidden = true;
-                pushTest.hidden = true;
                 return;
             }
             pushToggle.hidden = false;
             pushToggle.textContent = status.subscribed ? "Отключить" : "Включить push";
-            pushTest.hidden = !status.subscribed;
             pushStatus.textContent = status.subscribed
                 ? "Уведомления включены."
                 : status.permission === "denied"
@@ -112,20 +108,6 @@ export function renderProfile(ctx) {
             }
             finally {
                 pushToggle.disabled = false;
-            }
-        });
-        pushTest.addEventListener("click", async () => {
-            pushTest.disabled = true;
-            try {
-                const result = await api.profile.testNotification();
-                pushStatus.textContent = result.detail;
-            }
-            catch (testError) {
-                pushStatus.textContent =
-                    testError instanceof Error ? testError.message : "Не отправлено";
-            }
-            finally {
-                pushTest.disabled = false;
             }
         });
         const eventDefs = [
@@ -202,22 +184,6 @@ export function renderProfile(ctx) {
         });
         const status = h("p", { class: "notify-status", role: "status" });
         const save = h("button", { class: "btn btn-primary", type: "submit" }, "Сохранить");
-        const test = h("button", { class: "btn", type: "button" }, "Тест");
-        test.addEventListener("click", async () => {
-            test.disabled = true;
-            status.textContent = "Отправляем…";
-            try {
-                const result = await api.profile.testNotification();
-                status.textContent = result.detail;
-            }
-            catch (testError) {
-                status.textContent =
-                    testError instanceof Error ? testError.message : "Не отправлено";
-            }
-            finally {
-                test.disabled = false;
-            }
-        });
         const form = h("form", {
             class: "notify-form",
             onsubmit: async (event) => {
@@ -251,7 +217,7 @@ export function renderProfile(ctx) {
                     save.disabled = false;
                 }
             },
-        }, pushBox, h("div", { class: "notify-events" }, ...eventInputs.map((item) => h("label", { class: "notify-check" }, item.input, h("span", null, item.label)))), h("div", { class: "profile-divider" }), h("div", { class: "notify-training" }, h("strong", null, "График тренировок"), h("p", { class: "muted" }, "Напоминание придёт в выбранные дни в указанное время."), h("div", { class: "chip-row training-days" }, ...dayButtons), timePopover), status, h("div", { class: "notify-actions" }, save, test));
+        }, pushBox, h("div", { class: "notify-events" }, ...eventInputs.map((item) => h("label", { class: "notify-check" }, item.input, h("span", null, item.label)))), h("div", { class: "profile-divider" }), h("div", { class: "notify-training" }, h("strong", null, "График тренировок"), h("p", { class: "muted" }, "Напоминание придёт в выбранные дни в указанное время."), h("div", { class: "chip-row training-days" }, ...dayButtons), timePopover), status, h("div", { class: "notify-actions" }, save));
         if (flash)
             status.textContent = flash;
         notifyBox.replaceChildren(form);

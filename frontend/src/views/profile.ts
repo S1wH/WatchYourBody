@@ -138,17 +138,12 @@ export function renderProfile(ctx: AppContext): HTMLElement {
       { class: "btn", type: "button" },
       "Включить push",
     );
-    const pushTest = h(
-      "button",
-      { class: "btn", type: "button", hidden: true },
-      "Тест",
-    );
     const pushBox = h(
       "div",
       { class: "notify-push" },
       h("strong", null, "Web Push"),
       pushStatus,
-      h("div", { class: "notify-actions" }, pushToggle, pushTest),
+      h("div", { class: "notify-actions" }, pushToggle),
     );
 
     const refreshPush = async (): Promise<void> => {
@@ -156,18 +151,15 @@ export function renderProfile(ctx: AppContext): HTMLElement {
       if (!status.available) {
         pushStatus.textContent = "Push не настроен на сервере (VAPID-ключи).";
         pushToggle.hidden = true;
-        pushTest.hidden = true;
         return;
       }
       if (!status.supported) {
         pushStatus.textContent = status.reason ?? "Не поддерживается браузером.";
         pushToggle.hidden = true;
-        pushTest.hidden = true;
         return;
       }
       pushToggle.hidden = false;
       pushToggle.textContent = status.subscribed ? "Отключить" : "Включить push";
-      pushTest.hidden = !status.subscribed;
       pushStatus.textContent = status.subscribed
         ? "Уведомления включены."
         : status.permission === "denied"
@@ -190,19 +182,6 @@ export function renderProfile(ctx: AppContext): HTMLElement {
         pushToggle.disabled = false;
       }
     });
-    pushTest.addEventListener("click", async () => {
-      pushTest.disabled = true;
-      try {
-        const result = await api.profile.testNotification();
-        pushStatus.textContent = result.detail;
-      } catch (testError) {
-        pushStatus.textContent =
-          testError instanceof Error ? testError.message : "Не отправлено";
-      } finally {
-        pushTest.disabled = false;
-      }
-    });
-
     const eventDefs = [
       ["new_report", "Новый отчёт друга"],
       ["inactivity", "Больше недели без отчётов"],
@@ -300,25 +279,6 @@ export function renderProfile(ctx: AppContext): HTMLElement {
       { class: "btn btn-primary", type: "submit" },
       "Сохранить",
     );
-    const test = h(
-      "button",
-      { class: "btn", type: "button" },
-      "Тест",
-    );
-    test.addEventListener("click", async () => {
-      test.disabled = true;
-      status.textContent = "Отправляем…";
-      try {
-        const result = await api.profile.testNotification();
-        status.textContent = result.detail;
-      } catch (testError) {
-        status.textContent =
-          testError instanceof Error ? testError.message : "Не отправлено";
-      } finally {
-        test.disabled = false;
-      }
-    });
-
     const form = h(
       "form",
       {
@@ -389,7 +349,7 @@ export function renderProfile(ctx: AppContext): HTMLElement {
         timePopover,
       ),
       status,
-      h("div", { class: "notify-actions" }, save, test),
+      h("div", { class: "notify-actions" }, save),
     );
     if (flash) status.textContent = flash;
     notifyBox.replaceChildren(form);

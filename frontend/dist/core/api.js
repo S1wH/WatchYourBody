@@ -191,11 +191,6 @@ export const api = {
         unsubscribePush(endpoint) {
             return request("/api/profile/notifications/subscribe", { ...jsonInit({ endpoint }, "DELETE") });
         },
-        testNotification() {
-            return request("/api/profile/notifications/test", {
-                method: "POST",
-            });
-        },
     },
     admin: {
         users(query = "") {

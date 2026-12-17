@@ -22,7 +22,6 @@ from ..core.auth import (
 from ..core.config import DEV_MODE, VAPID_PUBLIC_KEY
 from ..core.rate_limit import check as check_rate_limit
 from ..services.mailer import send_verification_email
-from ..services.notifications import send_test_notification
 from ..services.web_push import (
     PushEndpointError,
     push_available,
@@ -237,17 +236,6 @@ def unsubscribe_push(
     check_rate_limit(f"push-unsubscribe:{user['id']}", 20, 300)
     db.delete_push_subscription(user["id"], payload.endpoint.strip())
     return _notification_settings(db.get_user_by_id(user["id"]))
-
-
-@router.post("/notifications/test")
-def test_notifications(user: dict = Depends(get_current_user)) -> dict:
-    check_rate_limit(f"notify-test:{user['id']}", 5, 300)
-    if not send_test_notification(user["id"]):
-        raise HTTPException(
-            status_code=400,
-            detail="Не удалось отправить. Включите push-уведомления в браузере.",
-        )
-    return {"detail": "Тестовое уведомление отправлено"}
 
 
 @router.post("/avatar", response_model=UserOut)

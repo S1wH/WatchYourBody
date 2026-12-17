@@ -35,18 +35,6 @@ def notify_user(
     return send_to_user(user_id, "WatchYourBody", text, "/") > 0
 
 
-def send_test_notification(user_id: int) -> bool:
-    return (
-        send_to_user(
-            user_id,
-            "WatchYourBody",
-            "Тестовое уведомление. Всё настроено ✅",
-            "/",
-        )
-        > 0
-    )
-
-
 def notify_new_report(uploader_id: int) -> None:
     uploader = db.get_user_by_id(uploader_id)
     if uploader is None:

@@ -259,11 +259,6 @@ export const api = {
         { ...jsonInit({ endpoint }, "DELETE") },
       );
     },
-    testNotification(): Promise<{ detail: string }> {
-      return request<{ detail: string }>("/api/profile/notifications/test", {
-        method: "POST",
-      });
-    },
   },
 
   admin: {
