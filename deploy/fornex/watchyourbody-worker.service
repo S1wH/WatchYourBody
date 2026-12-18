@@ -8,7 +8,7 @@ Type=simple
 WorkingDirectory=/root/WatchYourBody/backend
 EnvironmentFile=/root/WatchYourBody/.env
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/root/WatchYourBody/.venv/bin/celery -A app.celery_app.celery worker --loglevel=info --concurrency=1
+ExecStart=/root/WatchYourBody/.venv/bin/celery -A app.worker.celery_app.celery worker --loglevel=info --concurrency=1
 Restart=always
 RestartSec=5
 

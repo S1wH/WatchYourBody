@@ -31,8 +31,12 @@ npm ci --prefer-offline
 npm run build
 cd "$APP_DIR"
 
-echo "==> Restarting services"
+echo "==> Updating systemd units"
+install -m 644 deploy/fornex/watchyourbody.service /etc/systemd/system/watchyourbody.service
+install -m 644 deploy/fornex/watchyourbody-worker.service /etc/systemd/system/watchyourbody-worker.service
 systemctl daemon-reload
+
+echo "==> Restarting services"
 systemctl restart watchyourbody.service watchyourbody-worker.service
 
 echo "==> Health check"
